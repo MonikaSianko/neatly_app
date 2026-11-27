@@ -73,7 +73,9 @@ export default async function SummaryPage({
           <SummaryContent
             householdId={householdId}
             wallets={wallets ?? []}
-            categories={(categories ?? []).filter((c) => c.kind === "expense")}
+            /* Wszystkie kategorie, nie tylko wydatkowe: po nich podpisane sa rowniez sekcje
+               przychodow i oszczednosci, a nieznana kategoria wypada z listy bez sladu. */
+            categories={categories ?? []}
             ym={ym}
             locale={locale}
           />

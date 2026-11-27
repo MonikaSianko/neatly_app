@@ -114,6 +114,7 @@ export function CategoryManager({
               [
                 ["expense", t.expenses],
                 ["income", t.income],
+                ["saving", t.savings],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -123,7 +124,8 @@ export function CategoryManager({
                   setKind(k);
                   setEdit(null);
                 }}
-                className="rounded-full px-3 py-1.5 text-base font-medium"
+                /* Trzeci typ nie mieścił się w rzędzie na najwęższych telefonach. */
+                className="rounded-full px-2.5 py-1.5 text-sm font-medium sm:px-3 sm:text-base"
                 style={
                   kind === k
                     ? { background: "var(--neatly-primary-soft)", color: "var(--neatly-primary-dark)" }

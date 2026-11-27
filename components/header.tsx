@@ -37,7 +37,7 @@ export function Header({
           <WalletSwitcher wallets={wallets} activeWalletId={activeWalletId} householdId={householdId} />
         )}
 
-        <div className="flex flex-1 items-center justify-center">
+        <div className="flex min-w-0 flex-1 items-center justify-center">
           <MonthNav ym={ym} />
         </div>
 

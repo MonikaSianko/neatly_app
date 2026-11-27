@@ -24,7 +24,7 @@ export async function ensureMonthMaterialized(
   const { data: rules } = await supabase
     .from("recurring_rules")
     .select(
-      "id, kind, title, amount_cents, category_id, freq, interval, weekdays, start_date, until_date, payment_url, grace_days, note, is_automatic"
+      "id, kind, saving_flow, title, amount_cents, category_id, freq, interval, weekdays, start_date, until_date, payment_url, grace_days, note, is_automatic"
     )
     .eq("household_id", householdId)
     .eq("wallet_id", walletId)
@@ -71,6 +71,8 @@ export async function ensureMonthMaterialized(
         household_id: householdId,
         wallet_id: walletId,
         kind: rule.kind,
+        // Wystapienie dziedziczy kierunek reguly — bez niego oszczednosc nie przeszlaby zapisu.
+        saving_flow: rule.saving_flow,
         title: rule.title,
         amount_cents: rule.amount_cents,
         category_id: rule.category_id,

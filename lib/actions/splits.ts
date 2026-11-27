@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { savingFields } from "@/lib/saving";
+import type { SavingFlow, TxKind } from "@/lib/summary";
 
 export type SplitPart = {
   /** Istniejacy wiersz przy edycji; brak = nowa czesc. */
@@ -12,7 +14,9 @@ export type SplitPart = {
 };
 
 export type SplitInput = {
-  kind: "expense" | "income";
+  kind: TxKind;
+  /** Kierunek oszczednosci; przy pozostalych typach nieuzywany. */
+  savingFlow?: SavingFlow | null;
   title: string;
   date: string;
   isPaid: boolean;
@@ -35,6 +39,7 @@ function validate(input: SplitInput) {
 function sharedFields(input: SplitInput, paidAt: string | null) {
   return {
     kind: input.kind,
+    ...savingFields(input),
     title: input.title.trim(),
     date: input.date,
     is_paid: input.isPaid,
@@ -174,7 +179,8 @@ export async function convertToSplit(transactionId: string, input: SplitInput) {
 export async function mergeSplitToSingle(
   groupId: string,
   input: {
-    kind: "expense" | "income";
+    kind: TxKind;
+    savingFlow?: SavingFlow | null;
     title: string;
     amountCents: number;
     categoryId: string;
@@ -212,6 +218,7 @@ export async function mergeSplitToSingle(
     .from("transactions")
     .update({
       kind: input.kind,
+      ...savingFields(input),
       title: input.title.trim(),
       amount_cents: input.amountCents,
       category_id: input.categoryId,

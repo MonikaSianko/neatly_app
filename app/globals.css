@@ -151,6 +151,12 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* Zabezpieczenie przed poziomym przewijaniem strony. Arkusz pelnoekranowy jest
+       pozycjonowany wzgledem layout viewportu, wiec cokolwiek wystajacego w bok rozciaga
+       tez jego — modal przestaje zajmowac dokladnie szerokosc ekranu i daje sie przesuwac.
+       "clip", a nie "hidden": nie tworzy kontenera przewijania, wiec sticky naglowek dziala
+       dalej, a tabele maja wlasne przewijanie w srodku i to zostaje nietkniete. */
+    overflow-x: clip;
   }
   /* każda kwota w tabelach musi mieć równej szerokości cyfry */
   .tabular {

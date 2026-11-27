@@ -13,6 +13,7 @@ import {
   ExternalLink,
   Zap,
   Pencil,
+  PiggyBank,
   Trash2,
   Undo2,
   Search,
@@ -41,6 +42,35 @@ import { Spinner } from "@/components/ui/spinner";
 import { useAction } from "@/lib/use-action";
 import { pendingRows } from "@/lib/pending-signal";
 import { categoryDisplayName } from "@/lib/i18n";
+import type { SavingFlow, TxKind } from "@/lib/summary";
+
+/**
+ * Po ktorej stronie stoi pozycja w sumach: wyplata z oszczednosci wraca na konto, wiec
+ * liczy sie jak wplyw, a wplata na nie schodzi z konta jak wydatek.
+ */
+const isInflow = (row: { kind: TxKind; saving_flow?: SavingFlow | null }) =>
+  row.kind === "income" || (row.kind === "saving" && row.saving_flow === "withdrawal");
+
+type KindDict = {
+  expense: string;
+  incomeOne: string;
+  refundOne: string;
+  savingDeposit: string;
+  savingWithdrawal: string;
+};
+
+const kindColor = (row: { kind: TxKind }) =>
+  row.kind === "saving"
+    ? "var(--neatly-success)"
+    : row.kind === "expense"
+      ? "var(--destructive)"
+      : "var(--neatly-primary-dark)";
+
+const kindLabel = (row: { kind: TxKind; saving_flow?: SavingFlow | null; is_refund?: boolean }, t: KindDict) => {
+  if (row.is_refund) return t.refundOne;
+  if (row.kind === "saving") return row.saving_flow === "withdrawal" ? t.savingWithdrawal : t.savingDeposit;
+  return row.kind === "expense" ? t.expense : t.incomeOne;
+};
 
 type Category = {
   id: string;
@@ -48,12 +78,14 @@ type Category = {
   name_en: string | null;
   emoji: string;
   color: string;
-  kind: "expense" | "income";
+  kind: TxKind;
 };
 
 export type UpcomingRow = {
   id: string;
-  kind: "expense" | "income";
+  kind: TxKind;
+  /** Kierunek oszczednosci; przy pozostalych typach pusty. */
+  saving_flow: SavingFlow | null;
   title: string;
   amount_cents: number;
   category_id: string;
@@ -366,10 +398,12 @@ export function UpcomingTable({
   const openGroups = allOpen.filter(matches);
   const paidGroups = allPaid.filter(matches);
   // Oplacone pokazujemy od najswiezszych, niezaleznie od sortowania calej tabeli: liczy sie
-  // to, co zeszlo z konta ostatnio, a nie miejsce pozycji w kolejnosci terminow.
+  // to, co zostalo wpisane ostatnio, a nie miejsce pozycji w kolejnosci terminow. Wedlug
+  // terminu pozycja wpisana dzis, ale z data sprzed tygodnia, w ogole by sie tu nie pokazala
+  // — a to wlasnie ona wyznacza domyslna date nowego wpisu (app/page.tsx).
   const recentPaidKeys = new Set(
     [...paidGroups]
-      .sort((a, b) => b.head.date.localeCompare(a.head.date) || b.head.created_at.localeCompare(a.head.created_at))
+      .sort((a, b) => b.head.created_at.localeCompare(a.head.created_at) || b.head.date.localeCompare(a.head.date))
       .slice(0, PAID_PREVIEW)
       .map((g) => g.key)
   );
@@ -380,7 +414,7 @@ export function UpcomingTable({
   const shown = openGroups.length + paidGroups.length;
   const filtering = query.trim().length > 0;
   const sumOf = (groups: PaymentGroup[]) =>
-    groups.reduce((sum, g) => sum + (g.head.kind === "income" ? g.total : -g.total), 0);
+    groups.reduce((sum, g) => sum + (isInflow(g.head) ? g.total : -g.total), 0);
   const netTotal = sumOf(openGroups);
   const paidTotal = sumOf(paidGroups);
 
@@ -410,6 +444,7 @@ export function UpcomingTable({
     setEditing({
       id: row.id,
       kind: row.kind,
+      savingFlow: row.saving_flow,
       title: row.title,
       amountCents: group.total,
       categoryId: row.category_id,
@@ -508,6 +543,10 @@ export function UpcomingTable({
             {row.is_refund && (
               <Undo2 className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--neatly-primary-dark)" }} aria-label={t.refundOne} />
             )}
+            {/* Na telefonie nie ma kolumny z ikona rodzaju, wiec oszczednosc znaczymy przy tytule. */}
+            {row.kind === "saving" && (
+              <PiggyBank className="h-3.5 w-3.5 shrink-0" style={{ color: kindColor(row) }} aria-label={kindLabel(row, t)} />
+            )}
             {row.recurring_rule_id && <Repeat className="h-3 w-3 shrink-0 text-muted-foreground" />}
             {row.is_automatic && <Zap className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--neatly-primary-dark)" }} />}
           </span>
@@ -549,7 +588,7 @@ export function UpcomingTable({
             borderColor: paid ? "var(--primary)" : "var(--border)",
             background: paid ? "var(--primary)" : "transparent",
           }}
-          aria-label={row.kind === "income" ? t.received : t.paid}
+          aria-label={isInflow(row) ? t.received : t.paid}
         >
           {waiting ? (
             <Spinner className="h-4 w-4" />
@@ -589,21 +628,27 @@ export function UpcomingTable({
       <div
         className={`${GRID} hidden items-center gap-1 px-2 py-2 text-base lg:grid ${paid ? "text-muted-foreground" : ""}`}
       >
+        {/* Strzalka mowi, w ktora strone ida pieniadze, a kolor i swinka przy tytule — czy to
+            oszczednosc. Sama strzalka by nie wystarczyla: wplata na oszczednosci schodzi
+            z konta tak samo jak wydatek, a to zupelnie co innego. */}
         <span
           className="mx-auto flex h-6 w-6 items-center justify-center rounded-full border border-border"
-          style={{ color: row.kind === "expense" ? "var(--destructive)" : "var(--neatly-primary-dark)" }}
-          aria-label={row.is_refund ? t.refundOne : row.kind === "expense" ? t.expense : t.incomeOne}
+          style={{ color: kindColor(row) }}
+          aria-label={kindLabel(row, t)}
         >
           {row.is_refund ? (
             <Undo2 className="h-3.5 w-3.5" />
-          ) : row.kind === "expense" ? (
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          ) : (
+          ) : isInflow(row) ? (
             <ArrowDownLeft className="h-3.5 w-3.5" />
+          ) : (
+            <ArrowUpRight className="h-3.5 w-3.5" />
           )}
         </span>
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="truncate">{rowTitle(row)}</span>
+          {row.kind === "saving" && (
+            <PiggyBank className="h-3.5 w-3.5 shrink-0" style={{ color: kindColor(row) }} aria-label={kindLabel(row, t)} />
+          )}
           {row.is_refund && (
             <Undo2
               className="h-3.5 w-3.5 shrink-0"
@@ -678,7 +723,7 @@ export function UpcomingTable({
             borderColor: paid ? "var(--primary)" : "var(--border)",
             background: paid ? "var(--primary)" : "transparent",
           }}
-          aria-label={row.kind === "income" ? t.received : t.paid}
+          aria-label={isInflow(row) ? t.received : t.paid}
         >
           {waiting ? (
             <Spinner className="h-3 w-3" />

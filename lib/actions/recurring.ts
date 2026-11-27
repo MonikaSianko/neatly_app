@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { savingFields } from "@/lib/saving";
+import type { SavingFlow, TxKind } from "@/lib/summary";
 import { addDays, diffDays, isoOf, parseMonthParam, toDate, type YearMonth } from "@/lib/month";
 import { ensureMonthMaterialized } from "@/lib/materialize";
 
@@ -13,7 +15,9 @@ export type RecurrencePattern = {
 };
 
 export type RecurringEntryInput = {
-  kind: "expense" | "income";
+  kind: TxKind;
+  /** Kierunek oszczednosci; przy pozostalych typach nieuzywany. */
+  savingFlow?: SavingFlow | null;
   title: string;
   amountCents: number;
   categoryId: string;
@@ -46,6 +50,7 @@ export async function createRecurringEntry(householdId: string, walletId: string
       household_id: householdId,
       wallet_id: walletId,
       kind: input.kind,
+      ...savingFields(input),
       title: trimmed,
       amount_cents: input.amountCents,
       category_id: input.categoryId,
@@ -101,6 +106,7 @@ export async function convertToRecurring(
       household_id: householdId,
       wallet_id: walletId,
       kind: input.kind,
+      ...savingFields(input),
       title: trimmed,
       amount_cents: input.amountCents,
       category_id: input.categoryId,
@@ -125,6 +131,7 @@ export async function convertToRecurring(
     .from("transactions")
     .update({
       kind: input.kind,
+      ...savingFields(input),
       title: trimmed,
       amount_cents: input.amountCents,
       category_id: input.categoryId,
@@ -201,6 +208,7 @@ export async function updateRecurringEntry(
       .from("transactions")
       .update({
         kind: input.kind,
+        ...savingFields(input),
         title: trimmed,
         amount_cents: input.amountCents,
         category_id: input.categoryId,
@@ -241,6 +249,7 @@ export async function updateRecurringEntry(
         household_id: householdId,
         wallet_id: walletId,
         kind: input.kind,
+        ...savingFields(input),
         title: trimmed,
         amount_cents: input.amountCents,
         category_id: input.categoryId,
@@ -272,6 +281,7 @@ export async function updateRecurringEntry(
           .from("transactions")
           .update({
             kind: input.kind,
+            ...savingFields(input),
             title: trimmed,
             amount_cents: input.amountCents,
             category_id: input.categoryId,
@@ -297,6 +307,7 @@ export async function updateRecurringEntry(
       .from("transactions")
       .update({
         kind: input.kind,
+        ...savingFields(input),
         title: trimmed,
         amount_cents: input.amountCents,
         category_id: input.categoryId,
@@ -341,6 +352,7 @@ export async function updateRecurringEntry(
     .from("recurring_rules")
     .update({
       kind: input.kind,
+      ...savingFields(input),
       title: trimmed,
       amount_cents: input.amountCents,
       category_id: input.categoryId,
@@ -373,6 +385,7 @@ export async function updateRecurringEntry(
     .from("transactions")
     .update({
       kind: input.kind,
+      ...savingFields(input),
       title: trimmed,
       amount_cents: input.amountCents,
       category_id: input.categoryId,
@@ -393,6 +406,7 @@ export async function updateRecurringEntry(
     .from("transactions")
     .update({
       kind: input.kind,
+      ...savingFields(input),
       title: trimmed,
       amount_cents: input.amountCents,
       category_id: input.categoryId,

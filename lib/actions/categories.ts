@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import type { Locale } from "@/lib/i18n";
 
-export type CategoryKind = "expense" | "income";
+export type CategoryKind = "expense" | "income" | "saving";
 
 export type CategoryInput = {
   name: string;

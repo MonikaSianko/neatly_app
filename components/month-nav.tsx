@@ -30,12 +30,12 @@ export function MonthNav({ ym }: { ym: YearMonth }) {
     new Intl.DateTimeFormat(INTL_LOCALE[locale], { month: "short" }).format(new Date(2026, i, 1));
 
   return (
-    <div className="relative flex items-center justify-center gap-0.5">
+    <div className="relative flex min-w-0 items-center justify-center gap-0.5">
       <button
         type="button"
         aria-label="Poprzedni miesiąc"
         onClick={() => go(shiftMonth(ym, -1))}
-        className="tap-target flex h-11 w-11 items-center justify-center rounded-[10px] text-muted-foreground hover:bg-muted sm:h-9 sm:w-9"
+        className="tap-target flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground hover:bg-muted sm:h-9 sm:w-9"
       >
         <ChevronLeft className="h-4 w-4" />
       </button>
@@ -45,7 +45,7 @@ export function MonthNav({ ym }: { ym: YearMonth }) {
           setPickerYear(ym.y);
           setOpen(!open);
         }}
-        className="min-h-11 min-w-28 rounded-[10px] px-2 text-center text-base font-medium capitalize transition-opacity hover:bg-muted sm:min-h-9"
+        className="min-h-11 min-w-0 truncate rounded-[10px] px-2 sm:min-w-28 text-center text-base font-medium capitalize transition-opacity hover:bg-muted sm:min-h-9"
         style={{ opacity: pending ? 0.5 : 1 }}
       >
         {monthLabel(ym, locale)}
@@ -54,7 +54,7 @@ export function MonthNav({ ym }: { ym: YearMonth }) {
         type="button"
         aria-label="Następny miesiąc"
         onClick={() => go(shiftMonth(ym, 1))}
-        className="tap-target flex h-11 w-11 items-center justify-center rounded-[10px] text-muted-foreground hover:bg-muted sm:h-9 sm:w-9"
+        className="tap-target flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground hover:bg-muted sm:h-9 sm:w-9"
       >
         <ChevronRight className="h-4 w-4" />
       </button>

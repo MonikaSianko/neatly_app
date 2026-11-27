@@ -5,6 +5,15 @@ export const STR = {
     wallet: "Portfel", newWallet: "Nowy portfel", createWallet: "Utwórz portfel", walletName: "Nazwa",
     editWallet: "Edytuj portfel",
     icon: "Ikona", expenses: "Wydatki", income: "Przychody", expense: "Wydatek", incomeOne: "Przychód",
+    savings: "Oszczędności", savingOne: "Oszczędność",
+    savingDeposit: "Wpłata", savingWithdrawal: "Wypłata", savingFlow: "Kierunek",
+    savingsByCategory: "Oszczędności według kategorii",
+    noCategoriesOfKind: "Nie masz jeszcze kategorii tego typu — dodaj ją w menu, w sekcji Kategorie.",
+    savingsInfo:
+      "Ile pieniędzy odłożyłaś w tym miesiącu: wpłaty minus wypłaty. Te kwoty są już policzone wyżej — wpłata jako wydatek, bo schodzi z konta, wypłata jako przychód, bo na nie wraca. Ta pozycja tylko je zbiera do kupy. Ujemna kwota znaczy, że wyjęłaś więcej, niż odłożyłaś.",
+    savingHint:
+      "Wpłata zdejmuje pieniądze z konta i liczy się do wydatków miesiąca, wypłata wraca i liczy się do przychodów. Obie sumują się dodatkowo w pozycji Oszczędności.",
+    includedHint: "odłożone, ujęte wyżej",
     upcoming: "Płatności", noUpcoming: "Nic nie czeka na opłacenie w tym miesiącu.",
     monthSummary: "Podsumowanie miesiąca", allWallets: "Wszystkie portfele",
     walletsCount: "portfele",
@@ -52,9 +61,9 @@ export const STR = {
     accountBalanceInfo:
       "Ile pieniędzy masz w tej chwili. Stan początkowy plus otrzymane wpływy, minus opłacone wydatki. Pozycje, których jeszcze nie odhaczyłaś, nie liczą się tutaj.",
     balanceWithBudgetsInfo:
-      "Czy wpływy pokrywają cały plan miesiąca — razem z pieniędzmi odłożonymi na limity. Przychody minus wydatki planowane. Ujemny wynik oznacza, że plan przekracza wpływy, nawet jeśli pieniądze wciąż są na koncie.",
+      "Ile zostanie, gdy opłacisz wszystko z listy i wykorzystasz limity do końca. To samo co balans na teraz, tylko że w kategorii z budżetem liczy się cały limit, a nie same wpisane pozycje. Ujemny wynik oznacza, że plan miesiąca przekracza to, czym dysponujesz.",
     balanceNowInfo:
-      "Ile zostanie, gdy opłacisz wszystko z listy. Przychody minus wszystkie wpisane wydatki, bez pieniędzy odłożonych na limity. Różnica między tą kwotą a balansem z budżetami to limity, których jeszcze nie wykorzystałaś.",
+      "Ile zostanie na koncie, gdy opłacisz wszystko z listy. Dokładnie stan konta minus pozycje, których jeszcze nie odhaczyłaś. Bez pieniędzy odłożonych na limity — różnica między tą kwotą a balansem z budżetami to właśnie limity, których jeszcze nie wykorzystałaś.",
     budgets: "Budżety wydatków", setBudget: "Ustaw budżet", editBudget: "Edytuj budżet", newBudget: "Nowy budżet wydatków",
     budgetsEmpty: "Ustaw kategorii miesięczny limit, a odłożymy na nią pieniądze w tym portfelu — zanim jeszcze je wydasz.",
     copyPrev: "Skopiuj budżety z poprzedniego miesiąca", limitMonth: "Limit na miesiąc (PLN)",
@@ -100,6 +109,15 @@ export const STR = {
     wallet: "Wallet", newWallet: "New wallet", createWallet: "Create wallet", walletName: "Name",
     editWallet: "Edit wallet",
     icon: "Icon", expenses: "Expenses", income: "Income", expense: "Expense", incomeOne: "Income",
+    savings: "Savings", savingOne: "Savings",
+    savingDeposit: "Deposit", savingWithdrawal: "Withdrawal", savingFlow: "Direction",
+    savingsByCategory: "Savings by category",
+    noCategoriesOfKind: "No categories of this type yet — add one from the menu, under Categories.",
+    savingsInfo:
+      "How much you set aside this month: deposits minus withdrawals. These amounts are already counted above — a deposit as an expense, because it leaves the account, a withdrawal as income, because it comes back. This line only gathers them in one place. A negative figure means you took out more than you put away.",
+    savingHint:
+      "A deposit leaves the account and counts towards the month's expenses; a withdrawal comes back and counts as income. Either way it also adds up under Savings.",
+    includedHint: "set aside, included above",
     upcoming: "Payments", noUpcoming: "Nothing waiting to be paid this month.",
     monthSummary: "Month summary", allWallets: "All wallets",
     walletsCount: "wallets",
@@ -147,9 +165,9 @@ export const STR = {
     accountBalanceInfo:
       "How much money you have right now. Opening balance plus income received, minus expenses paid. Entries you haven't ticked off yet don't count here.",
     balanceWithBudgetsInfo:
-      "Whether your income covers the whole plan for the month — including money set aside for limits. Income minus planned expenses. A negative result means the plan outruns what comes in, even if the money is still in the account.",
+      "What will be left once you settle everything on the list and use your limits in full. The same as the balance now, except a category with a budget counts its whole limit instead of just the entries. A negative result means the month's plan outruns what you have.",
     balanceNowInfo:
-      "What will be left once you pay everything on the list. Income minus every expense entered, with no money set aside for limits. The gap between this and the balance with budgets is the limits you haven't used yet.",
+      "What will be left on the account once you pay everything on the list. Exactly the account balance minus the entries you haven't ticked off yet. No money set aside for limits — the gap between this and the balance with budgets is precisely the limits you haven't used.",
     budgets: "Spending budgets", setBudget: "Set budget", editBudget: "Edit budget", newBudget: "New spending budget",
     budgetsEmpty: "Give a category a monthly limit and we set that money aside in this wallet — before you spend it.",
     copyPrev: "Copy budgets from last month", limitMonth: "Monthly limit (PLN)",

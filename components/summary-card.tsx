@@ -35,11 +35,21 @@ export function SummaryCard({ summary, opening }: { summary: Summary; opening: R
 
   if (recalculating) return <SummaryCardSkeleton opening={opening} />;
 
+  /**
+   * Oszczednosci pokazujemy tylko wtedy, gdy w miesiacu cokolwiek sie z nimi dzialo.
+   * Komu nie sluza, temu nie dokladaja do karty wiersza z zerem.
+   */
+  const showSavings = summary.savings !== 0 || summary.paidSavings !== 0;
+
   const rest = [
     { label: t.income, value: summary.income, info: t.incomeInfo, tone: "" },
     { label: t.plannedExpenses, value: summary.plannedExpenses, info: t.plannedExpensesInfo, tone: "" },
+    ...(showSavings ? [{ label: t.savings, value: summary.savings, info: t.savingsInfo, tone: "saving" }] : []),
     { label: t.balanceWithBudgets, value: summary.balanceWithBudgets, info: t.balanceWithBudgetsInfo, tone: "brand" },
   ];
+
+  const toneColor = (tone: string) =>
+    tone === "brand" ? "var(--neatly-primary-dark)" : tone === "saving" ? "var(--neatly-success)" : undefined;
 
   return (
     <section className="rounded-[14px] border border-border bg-card p-4">
@@ -47,7 +57,7 @@ export function SummaryCard({ summary, opening }: { summary: Summary; opening: R
 
       {/* Telefon: dwie liczby + rozwiniecie */}
       <div className="mt-3 sm:hidden">
-        <div className="flex items-start gap-3">
+        <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <Label text={t.accountBalance} info={t.accountBalanceInfo} />
             <div className="tabular text-lg font-semibold">{money(summary.accountBalance, locale)}</div>
@@ -80,10 +90,7 @@ export function SummaryCard({ summary, opening }: { summary: Summary; opening: R
             {rest.map((item) => (
               <div key={item.label} className="flex items-baseline justify-between border-b border-border py-2 last:border-b-0">
                 <Label text={item.label} info={item.info} />
-                <span
-                  className="tabular text-base font-semibold"
-                  style={item.tone === "brand" ? { color: "var(--neatly-primary-dark)" } : undefined}
-                >
+                <span className="tabular text-base font-semibold" style={{ color: toneColor(item.tone) }}>
                   {money(item.value, locale)}
                 </span>
               </div>
@@ -104,6 +111,14 @@ export function SummaryCard({ summary, opening }: { summary: Summary; opening: R
           <Label text={t.plannedExpenses} info={t.plannedExpensesInfo} />
           <div className="tabular text-xl font-semibold">{money(summary.plannedExpenses, locale)}</div>
         </div>
+        {showSavings && (
+          <div className="min-w-0">
+            <Label text={t.savings} info={t.savingsInfo} />
+            <div className="tabular text-xl font-semibold" style={{ color: "var(--neatly-success)" }}>
+              {money(summary.savings, locale)}
+            </div>
+          </div>
+        )}
         <div className="min-w-0">
           <Label text={t.accountBalance} info={t.accountBalanceInfo} />
           <div className="tabular text-xl font-semibold">{money(summary.accountBalance, locale)}</div>
@@ -143,7 +158,7 @@ function SummaryCardSkeleton({ opening }: { opening: ReactNode }) {
       <div className="hidden">{opening}</div>
       <div className="h-5 w-40 animate-pulse rounded bg-muted" />
 
-      <div className="mt-3 flex items-start gap-3 sm:hidden">
+      <div className="mt-3 flex items-start gap-2 sm:hidden">
         {Array.from({ length: 2 }, (_, i) => (
           <div key={i} className="min-w-0 flex-1">
             <div className="h-3 w-20 animate-pulse rounded bg-muted" />

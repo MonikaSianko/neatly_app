@@ -1,11 +1,12 @@
 "use client";
 
+import type { TxKind } from "@/lib/summary";
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { TransactionForm } from "@/components/transaction-form";
 import { useLocale } from "@/components/locale-provider";
 
-type Category = { id: string; name: string; name_en: string | null; emoji: string; kind: "expense" | "income" };
+type Category = { id: string; name: string; name_en: string | null; emoji: string; kind: TxKind };
 
 export function FabAddButton({
   householdId,

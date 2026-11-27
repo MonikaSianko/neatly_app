@@ -1,7 +1,22 @@
 import { CategoryDonut, type DonutSlice } from "@/components/category-donut";
 import { createClient } from "@/lib/supabase/server";
 import { monthRange, isoToday, type YearMonth } from "@/lib/month";
-import { computeSummary, sumSummaries, categoryTotals, incomeByCategory } from "@/lib/summary";
+import {
+  computeSummary,
+  sumSummaries,
+  categoryTotals,
+  incomeByCategory,
+  savingsByCategory,
+  type Summary,
+} from "@/lib/summary";
+
+/**
+ * Ile pieniedzy naprawde przeszlo przez konto. Oszczednosci sa juz w obu skladnikach —
+ * wplata w paidOut, wyplata w paidIn — wiec nie odejmujemy ich drugi raz. Ta sama liczba
+ * stoi pod stanem konta i w rozbiciu na portfele, dlatego liczymy ja w jednym miejscu:
+ * inaczej "na start + przeplyw" przestaje sie zgadzac ze stanem konta.
+ */
+const settledFlow = (s: Summary) => s.paidIn - s.paidOut;
 import { ensureMonthMaterialized, settleAutomaticPayments } from "@/lib/materialize";
 import { money } from "@/lib/format";
 import { t as translate, categoryDisplayName, type Locale, type Dict } from "@/lib/i18n";
@@ -53,7 +68,7 @@ export async function SummaryContent({
   const [{ data: transactions }, { data: budgets }, { data: openings }] = await Promise.all([
     supabase
       .from("transactions")
-      .select("wallet_id, kind, amount_cents, category_id, is_paid, is_refund")
+      .select("wallet_id, kind, saving_flow, amount_cents, category_id, is_paid, is_refund")
       .eq("household_id", householdId)
       .in("wallet_id", walletIds)
       .gte("date", range.from)
@@ -108,6 +123,10 @@ export async function SummaryContent({
     .map((row) => toRow(row.categoryId, row.amount, 0))
     .filter((row): row is CategoryRow => row !== null);
 
+  const savingRows = savingsByCategory(monthTx)
+    .map((row) => toRow(row.categoryId, row.amount, 0))
+    .filter((row): row is CategoryRow => row !== null);
+
   if (monthTx.length === 0) {
     return (
       <div className="rounded-[14px] border border-border bg-card p-8 text-center text-base text-muted-foreground">
@@ -133,7 +152,7 @@ export async function SummaryContent({
             </div>
             <div className="tabular text-3xl font-semibold tracking-tight">{money(total.accountBalance, locale)}</div>
             <div className="tabular mt-1 text-xs" style={{ color: "var(--neatly-primary-dark)" }}>
-              {money(total.opening, locale)} {t.openingShort} · {money(total.paidIn - total.paidOut, locale)}
+              {money(total.opening, locale)} {t.openingShort} · {money(settledFlow(total), locale)}
             </div>
           </div>
 
@@ -142,11 +161,14 @@ export async function SummaryContent({
           <div className="mt-4 grid grid-cols-2 gap-4 xl:grid-cols-1">
             <Amount label={t.income} hint={t.receivedHint} value={money(total.paidIn, locale)} tone="success" />
             <Amount label={t.expenses} hint={t.paidItemsHint} value={money(total.paidOut, locale)} />
+            {total.paidSavings !== 0 && (
+              <Amount label={t.savings} hint={t.includedHint} value={money(total.paidSavings, locale)} />
+            )}
             <Amount
               label={t.balanceNow}
               hint={t.flowHint}
-              value={money(total.paidIn - total.paidOut, locale)}
-              tone={total.paidIn - total.paidOut < 0 ? "danger" : "success"}
+              value={money(settledFlow(total), locale)}
+              tone={settledFlow(total) < 0 ? "danger" : "success"}
             />
           </div>
 
@@ -185,6 +207,16 @@ export async function SummaryContent({
           />
         )}
 
+        {savingRows.length > 0 && (
+          <CategorySection
+            title={t.savingsByCategory}
+            centerLabel={t.savings}
+            rows={savingRows}
+            locale={locale}
+            t={t}
+          />
+        )}
+
         {wallets.length > 1 && (
           <section className="rounded-[14px] border border-border bg-card p-4 sm:p-5">
             <h2 className="mb-4 text-base font-medium">{t.walletBreakdown}</h2>
@@ -197,7 +229,7 @@ export async function SummaryContent({
             </div>
 
             {perWallet.map(({ wallet, summary }) => {
-              const flow = summary.paidIn - summary.paidOut;
+              const flow = settledFlow(summary);
               return (
                 <div
                   key={wallet.id}

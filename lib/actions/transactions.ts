@@ -2,9 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { savingFields } from "@/lib/saving";
+import type { SavingFlow, TxKind } from "@/lib/summary";
 
 export type TransactionInput = {
-  kind: "expense" | "income";
+  kind: TxKind;
+  /** Kierunek oszczednosci; przy pozostalych typach nieuzywany. */
+  savingFlow?: SavingFlow | null;
   title: string;
   amountCents: number;
   categoryId: string;
@@ -46,6 +50,7 @@ export async function createTransaction(householdId: string, walletId: string, i
     household_id: householdId,
     wallet_id: walletId,
     kind: input.kind,
+    ...savingFields(input),
     title: trimmed,
     amount_cents: input.amountCents,
     category_id: input.categoryId,
@@ -80,6 +85,7 @@ export async function updateTransaction(id: string, input: TransactionInput) {
     .from("transactions")
     .update({
       kind: input.kind,
+      ...savingFields(input),
       title: trimmed,
       amount_cents: input.amountCents,
       category_id: input.categoryId,

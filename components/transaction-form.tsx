@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Minus, Plus, Undo2, X, Zap } from "lucide-react";
+import { Minus, Plus, PiggyBank, Undo2, X, Zap } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { createTransaction, updateTransaction } from "@/lib/actions/transactions";
 import {
@@ -28,8 +28,9 @@ import { useAction } from "@/lib/use-action";
 import { pendingRows } from "@/lib/pending-signal";
 import { Spinner } from "@/components/ui/spinner";
 import { WEEKDAYS, categoryDisplayName } from "@/lib/i18n";
+import type { SavingFlow, TxKind } from "@/lib/summary";
 
-type Category = { id: string; name: string; name_en: string | null; emoji: string; kind: "expense" | "income" };
+type Category = { id: string; name: string; name_en: string | null; emoji: string; kind: TxKind };
 
 export type EditingRule = {
   freq: "day" | "week" | "month" | "year";
@@ -42,7 +43,9 @@ export type EditingSplitPart = { id: string; categoryId: string; amountCents: nu
 
 export type EditingTransaction = {
   id: string;
-  kind: "expense" | "income";
+  kind: TxKind;
+  /** Kierunek oszczednosci; przy pozostalych typach pusty. */
+  savingFlow?: SavingFlow | null;
   title: string;
   amountCents: number;
   categoryId: string;
@@ -165,7 +168,8 @@ function TransactionFormFields({
   const weekdayLabels = WEEKDAYS[locale];
   // Edycja karmi formularz istniejacym wpisem, wartosci wstepne — swiezym wierszem roboczym.
   const initial = editing ?? prefill;
-  const [kind, setKind] = useState<"expense" | "income">(initial?.kind ?? "expense");
+  const [kind, setKind] = useState<TxKind>(initial?.kind ?? "expense");
+  const [savingFlow, setSavingFlow] = useState<SavingFlow>(initial?.savingFlow ?? "deposit");
   const [amount, setAmount] = useState(initial?.amountCents ? (initial.amountCents / 100).toFixed(2).replace(".", ",") : "");
   const [title, setTitle] = useState(initial?.title ?? "");
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? "");
@@ -274,10 +278,23 @@ function TransactionFormFields({
     if (target) setCategoryId(target.categoryId);
   }
 
-  /** Zwrot jest przychodem w kategorii wydatku, wiec przelaczenie na wydatek go odwoluje. */
-  function pickKind(next: "expense" | "income") {
-    setKind(next);
-    if (next === "expense" && isRefund) toggleRefund(false);
+  /**
+   * Zwrot jest przychodem w kategorii wydatku, wiec przelaczenie na wydatek go odwoluje.
+   * Oszczednosc odwoluje i zwrot, i podzial: kategorie ma wlasne, a dzielenie przelewu
+   * miedzy nie nie ma tu sensu — kazda wplata idzie w jedno miejsce.
+   */
+  function pickKind(next: TxKind) {
+    // Zaznaczona ikona odklikuje sie ponownym dotknieciem — wraca wtedy wydatek, czyli
+    // stan, w ktorym formularz sie otwiera. Bez tego z oszczednosci nie da sie wyjsc
+    // inaczej niz wybierajac na slepo inny typ.
+    const target: TxKind = next === kind && next !== "expense" ? "expense" : next;
+    if (target === kind) return;
+
+    setKind(target);
+    if (target !== "income" && isRefund) toggleRefund(false);
+    if (target === "saving") setIsSplit(false);
+    // Kategorie sa osobne dla kazdego typu, wiec poprzedni wybor nie moze zostac.
+    if (!isRefund) setCategoryId("");
   }
 
   function toggleRefund(next: boolean) {
@@ -348,6 +365,7 @@ function TransactionFormFields({
       }
       const splitInput = {
         kind,
+        savingFlow,
         title,
         date,
         isPaid,
@@ -379,6 +397,7 @@ function TransactionFormFields({
     if (isEditingRecurring) {
       setPendingInput({
         kind,
+        savingFlow,
         title,
         amountCents,
         categoryId,
@@ -401,6 +420,7 @@ function TransactionFormFields({
         if (editing) {
           const fields = {
             kind,
+            savingFlow,
             title,
             amountCents,
             categoryId,
@@ -425,6 +445,7 @@ function TransactionFormFields({
           result = p
             ? await createRecurringEntry(householdId, walletId, {
                 kind,
+                savingFlow,
                 title,
                 amountCents,
                 categoryId,
@@ -438,6 +459,7 @@ function TransactionFormFields({
               })
             : await createTransaction(householdId, walletId, {
                 kind,
+                savingFlow,
                 title,
                 amountCents,
                 categoryId,
@@ -480,7 +502,10 @@ function TransactionFormFields({
         className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-4"
         style={{ paddingBottom: `calc(${keyboardInset}px + env(safe-area-inset-bottom) + 1rem)` }}
       >
-        <div className="flex items-center justify-center gap-3">
+        {/* Trzy typy w jednym rzedzie. Na waskim telefonie liczy sie tu kazde 8 px, stad
+            ciasniejsze odstepy i wezsze pole kwoty ponizej sm — przy czterech kontrolkach
+            domyslne wymiary wychodzily poza ekran. */}
+        <div className="flex items-center justify-center gap-2 sm:gap-3">
           <button
             type="button"
             onClick={() => pickKind("expense")}
@@ -496,7 +521,7 @@ function TransactionFormFields({
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             placeholder="0,00"
-            className="tabular w-40 rounded-[10px] border border-border bg-muted px-3 py-2 text-center text-[34px] font-semibold"
+            className="tabular w-36 rounded-[10px] border border-border bg-muted px-3 py-2 text-center text-[34px] font-semibold sm:w-40"
           />
           <button
             type="button"
@@ -507,7 +532,45 @@ function TransactionFormFields({
           >
             <Plus className="h-5 w-5" />
           </button>
+          <button
+            type="button"
+            onClick={() => pickKind("saving")}
+            className="rounded-full p-2"
+            style={kind === "saving" ? { background: "var(--neatly-success-soft)", color: "var(--neatly-success)" } : { color: "var(--muted-foreground)" }}
+            aria-label={t.savingOne}
+          >
+            <PiggyBank className="h-5 w-5" />
+          </button>
         </div>
+
+        {/* Kierunek tylko przy oszczednosci: wplata i wyplata to ta sama pozycja, rozni je znak. */}
+        {kind === "saving" && (
+          <div>
+            <label className="mb-1.5 block text-base font-medium">{t.savingFlow}</label>
+            <div className="flex gap-2">
+              {(["deposit", "withdrawal"] as const).map((flow) => {
+                const active = savingFlow === flow;
+                return (
+                  <button
+                    key={flow}
+                    type="button"
+                    onClick={() => setSavingFlow(flow)}
+                    aria-pressed={active}
+                    className="min-h-11 flex-1 rounded-[10px] border px-3 text-base font-medium"
+                    style={
+                      active
+                        ? { background: "var(--neatly-success-soft)", borderColor: "var(--neatly-success)", color: "var(--neatly-success)" }
+                        : { borderColor: "var(--border)", color: "var(--muted-foreground)" }
+                    }
+                  >
+                    {flow === "deposit" ? t.savingDeposit : t.savingWithdrawal}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1 text-sm text-muted-foreground">{t.savingHint}</p>
+          </div>
+        )}
 
         <div>
           <label className="mb-1.5 block text-base font-medium">{t.title}</label>
@@ -590,10 +653,17 @@ function TransactionFormFields({
               </div>
             </div>
           ) : (
-            <CategoryCombobox fullscreenOnMobile options={categoryOptions} value={categoryId} onChange={setCategoryId} />
+            <>
+              <CategoryCombobox fullscreenOnMobile options={categoryOptions} value={categoryId} onChange={setCategoryId} />
+              {/* Nowy typ zaczyna bez kategorii, a pusta lista sama z siebie nie mowi, co zrobic. */}
+              {categoryOptions.length === 0 && (
+                <p className="mt-1 text-sm text-muted-foreground">{t.noCategoriesOfKind}</p>
+              )}
+            </>
           )}
 
-          {!isEditingRecurring && repeat === "never" && !isRefund && (
+          {/* Oszczednosci nie dzielimy miedzy kategorie: wplata idzie w jedno miejsce. */}
+          {!isEditingRecurring && repeat === "never" && !isRefund && kind !== "saving" && (
             <label className="mt-2 flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
               <input
                 type="checkbox"
@@ -606,7 +676,7 @@ function TransactionFormFields({
           )}
 
           {/* Zwrot to przychod doklejony do wydatku — zaznaczenie samo przestawia rodzaj na przychod. */}
-          {!isEditingRecurring && repeat === "never" && !isSplit && (
+          {!isEditingRecurring && repeat === "never" && !isSplit && kind !== "saving" && (
             <div className="mt-2">
               <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
                 <input
@@ -784,7 +854,8 @@ function TransactionFormFields({
             onChange={(e) => setIsPaid(e.target.checked)}
             className="h-4 w-4 rounded-[6px]"
           />
-          {kind === "income" ? t.received : t.paid}
+          {/* Wyplata z oszczednosci to pieniadze wracajace na konto, wiec "otrzymane" jak przychod. */}
+          {kind === "income" || (kind === "saving" && savingFlow === "withdrawal") ? t.received : t.paid}
         </label>
 
         <div>

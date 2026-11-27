@@ -37,10 +37,12 @@ import { Spinner } from "@/components/ui/spinner";
 import { useAction } from "@/lib/use-action";
 import { pendingRows } from "@/lib/pending-signal";
 import { categoryDisplayName } from "@/lib/i18n";
+import type { SavingFlow, TxKind } from "@/lib/summary";
 
 export type TxRow = {
   id: string;
-  kind: "expense" | "income";
+  kind: TxKind;
+  saving_flow: SavingFlow | null;
   title: string;
   amount_cents: number;
   date: string;
@@ -64,7 +66,7 @@ export type TxGroup = {
   sum: number;
 };
 
-type Category = { id: string; name: string; name_en: string | null; emoji: string; kind: "expense" | "income" };
+type Category = { id: string; name: string; name_en: string | null; emoji: string; kind: TxKind };
 
 export function TransactionGroupList({
   groups,
@@ -179,6 +181,7 @@ export function TransactionGroupList({
       id: row.id,
       // Zwrot lezy w grupie wydatkow, ale sam jest przychodem — formularz musi dostac jego wlasny rodzaj.
       kind: row.kind,
+      savingFlow: row.saving_flow,
       title: row.title,
       amountCents: split ? split.total : row.amount_cents,
       categoryId: row.category_id,

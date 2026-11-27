@@ -7,7 +7,7 @@ import { OpeningBalance } from "@/components/opening-balance";
 import { SummaryCard } from "@/components/summary-card";
 import { createClient } from "@/lib/supabase/server";
 import { monthRange, isoToday, type YearMonth } from "@/lib/month";
-import { computeSummary, categorySpent } from "@/lib/summary";
+import { computeSummary, categorySpent, type TxKind } from "@/lib/summary";
 import { ensureMonthMaterialized, settleAutomaticPayments } from "@/lib/materialize";
 import { t as translate, type Locale } from "@/lib/i18n";
 
@@ -17,7 +17,7 @@ type Category = {
   name_en: string | null;
   emoji: string;
   color: string;
-  kind: "expense" | "income";
+  kind: TxKind;
   position: number;
   is_archived: boolean;
 };
@@ -61,7 +61,7 @@ export async function MonthContent({
     supabase
       .from("transactions")
       .select(
-        "id, kind, title, amount_cents, category_id, date, is_paid, created_at, recurring_rule_id, payment_url, grace_days, note, is_automatic, split_group_id, split_label, is_refund, refund_of_id"
+        "id, kind, saving_flow, title, amount_cents, category_id, date, is_paid, created_at, recurring_rule_id, payment_url, grace_days, note, is_automatic, split_group_id, split_label, is_refund, refund_of_id"
       )
       .eq("household_id", householdId)
       .eq("wallet_id", walletId)
@@ -104,6 +104,7 @@ export async function MonthContent({
       is_paid: t.is_paid,
       category_id: t.category_id,
       is_refund: t.is_refund,
+      saving_flow: t.saving_flow,
     })),
     monthBudgets.map((b) => ({ category_id: b.category_id, amount_cents: b.amount_cents })),
     openingCents

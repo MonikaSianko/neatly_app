@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { computeSummary, categoryContribution, categorySpent, sumSummaries, categoryTotals, incomeByCategory } from "./summary";
+import {
+  computeSummary,
+  categoryContribution,
+  categorySpent,
+  sumSummaries,
+  categoryTotals,
+  incomeByCategory,
+  savingsByCategory,
+} from "./summary";
 
 const groceries = "cat-groceries";
 const car = "cat-car";
@@ -223,5 +231,161 @@ describe("incomeByCategory", () => {
       { categoryId: salary, amount: 900000 },
       { categoryId: gifts, amount: 20000 },
     ]);
+  });
+});
+
+describe("oszczednosci", () => {
+  const piggy = "cat-piggy";
+  const vacation = "cat-vacation";
+
+  const base = [
+    { kind: "income" as const, amount_cents: 900000, is_paid: true, category_id: salary },
+    { kind: "expense" as const, amount_cents: 100000, is_paid: true, category_id: groceries },
+  ];
+
+  it("wplata wchodzi do wydatkow, wyplata do przychodow", () => {
+    const without = computeSummary(base, [], 0);
+
+    const deposit = computeSummary(
+      [...base, { kind: "saving", amount_cents: 200000, is_paid: true, category_id: piggy, saving_flow: "deposit" }],
+      [],
+      0
+    );
+    expect(deposit.actualExpenses).toBe(without.actualExpenses + 200000);
+    expect(deposit.income).toBe(without.income);
+    expect(deposit.savings).toBe(200000);
+
+    const withdrawal = computeSummary(
+      [...base, { kind: "saving", amount_cents: 80000, is_paid: true, category_id: piggy, saving_flow: "withdrawal" }],
+      [],
+      0
+    );
+    expect(withdrawal.income).toBe(without.income + 80000);
+    expect(withdrawal.actualExpenses).toBe(without.actualExpenses);
+    expect(withdrawal.savings).toBe(-80000);
+  });
+
+  it("wplata pokazuje sie w kategorii po stronie wydatkow", () => {
+    const tx = [
+      ...base,
+      { kind: "saving" as const, amount_cents: 200000, is_paid: true, category_id: piggy, saving_flow: "deposit" as const },
+      { kind: "saving" as const, amount_cents: 50000, is_paid: true, category_id: piggy, saving_flow: "withdrawal" as const },
+    ];
+
+    // Wyplata nie pomniejsza kategorii wydatkow — stoi po stronie przychodow, nie jest zwrotem.
+    expect(categorySpent(tx, piggy)).toBe(200000);
+    expect(categoryTotals(tx, []).find((row) => row.categoryId === piggy)?.spent).toBe(200000);
+    expect(incomeByCategory(tx).find((row) => row.categoryId === piggy)?.amount).toBe(50000);
+  });
+
+  it("wplata schodzi z konta i obniza balans tak samo jak wydatek", () => {
+    const saving = computeSummary(
+      [...base, { kind: "saving", amount_cents: 200000, is_paid: true, category_id: piggy, saving_flow: "deposit" }],
+      [],
+      50000
+    );
+    const spending = computeSummary(
+      [...base, { kind: "expense", amount_cents: 200000, is_paid: true, category_id: groceries }],
+      [],
+      50000
+    );
+
+    expect(saving.accountBalance).toBe(spending.accountBalance);
+    expect(saving.balanceNow).toBe(spending.balanceNow);
+  });
+
+  it("wyplata wraca na konto i podnosi balans", () => {
+    const out = computeSummary(
+      [...base, { kind: "saving", amount_cents: 30000, is_paid: true, category_id: piggy, saving_flow: "withdrawal" }],
+      [],
+      0
+    );
+    const none = computeSummary(base, [], 0);
+
+    expect(out.savings).toBe(-30000);
+    expect(out.income).toBe(none.income + 30000);
+    expect(out.accountBalance).toBe(none.accountBalance + 30000);
+    expect(out.balanceNow).toBe(none.balanceNow + 30000);
+  });
+
+  it("odlozone to wplaty minus wyplaty, a nieoplacone nie ruszaja konta", () => {
+    const summary = computeSummary(
+      [
+        { kind: "saving", amount_cents: 200000, is_paid: true, category_id: piggy, saving_flow: "deposit" },
+        { kind: "saving", amount_cents: 50000, is_paid: true, category_id: piggy, saving_flow: "withdrawal" },
+        { kind: "saving", amount_cents: 70000, is_paid: false, category_id: vacation, saving_flow: "deposit" },
+      ],
+      [],
+      300000
+    );
+
+    expect(summary.savings).toBe(220000);
+    expect(summary.paidSavings).toBe(150000);
+    expect(summary.accountBalance).toBe(300000 - 150000);
+    expect(summary.balanceNow).toBe(300000 - 220000);
+  });
+
+  it("sumowanie portfeli przenosi oszczednosci", () => {
+    const one = computeSummary(
+      [{ kind: "saving", amount_cents: 100000, is_paid: true, category_id: piggy, saving_flow: "deposit" }],
+      [],
+      0
+    );
+    const two = computeSummary(
+      [{ kind: "saving", amount_cents: 40000, is_paid: false, category_id: vacation, saving_flow: "deposit" }],
+      [],
+      0
+    );
+
+    const total = sumSummaries([one, two]);
+
+    expect(total.savings).toBe(140000);
+    expect(total.paidSavings).toBe(100000);
+    expect(total.accountBalance).toBe(one.accountBalance + two.accountBalance);
+  });
+});
+
+describe("savingsByCategory", () => {
+  const piggy = "cat-piggy";
+  const vacation = "cat-vacation";
+
+  it("netuje wplaty z wyplatami i pomija kategorie, ktore wyszly na zero", () => {
+    const tx = [
+      { kind: "saving" as const, amount_cents: 200000, is_paid: true, category_id: piggy, saving_flow: "deposit" as const },
+      { kind: "saving" as const, amount_cents: 50000, is_paid: true, category_id: piggy, saving_flow: "withdrawal" as const },
+      { kind: "saving" as const, amount_cents: 80000, is_paid: true, category_id: vacation, saving_flow: "deposit" as const },
+      { kind: "saving" as const, amount_cents: 80000, is_paid: true, category_id: vacation, saving_flow: "withdrawal" as const },
+      { kind: "expense" as const, amount_cents: 23400, is_paid: true, category_id: groceries },
+    ];
+
+    expect(savingsByCategory(tx)).toEqual([{ categoryId: piggy, amount: 150000 }]);
+  });
+});
+
+describe("balans na teraz trzyma sie stanu konta", () => {
+  /**
+   * Tak te liczby czyta sie na ekranie: stan konta minus to, co zostalo do oplacenia.
+   * Jesli ta rownosc pada, dwie kwoty stojace obok siebie przestaja do siebie pasowac.
+   */
+  it("to stan konta pomniejszony o pozycje jeszcze nieoplacone", () => {
+    const tx = [
+      { kind: "income" as const, amount_cents: 800000, is_paid: true, category_id: salary },
+      { kind: "expense" as const, amount_cents: 120000, is_paid: true, category_id: groceries },
+      { kind: "expense" as const, amount_cents: 15000, is_paid: false, category_id: groceries },
+      { kind: "expense" as const, amount_cents: 4297, is_paid: false, category_id: car },
+      { kind: "income" as const, amount_cents: 60000, is_paid: false, category_id: salary },
+    ];
+    const summary = computeSummary(tx, [], 564720);
+
+    const doZaplaty = 15000 + 4297 - 60000;
+    expect(summary.balanceNow).toBe(summary.accountBalance - doZaplaty);
+  });
+
+  it("rezerwacje budzetowe sa jedyna roznica miedzy oboma balansami", () => {
+    const tx = [{ kind: "expense" as const, amount_cents: 30000, is_paid: false, category_id: groceries }];
+    const budgets = [{ category_id: groceries, amount_cents: 250000 }];
+    const summary = computeSummary(tx, budgets, 100000);
+
+    expect(summary.balanceNow - summary.balanceWithBudgets).toBe(summary.plannedExpenses - summary.actualExpenses);
   });
 });
