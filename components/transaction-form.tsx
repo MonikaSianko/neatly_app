@@ -29,6 +29,7 @@ import { pendingRows } from "@/lib/pending-signal";
 import { Spinner } from "@/components/ui/spinner";
 import { WEEKDAYS, categoryDisplayName } from "@/lib/i18n";
 import type { SavingFlow, TxKind } from "@/lib/summary";
+import { PAYMENT_LABELS, labelChipStyle, type PaymentLabel } from "@/lib/payment-labels";
 
 type Category = { id: string; name: string; name_en: string | null; emoji: string; kind: TxKind };
 
@@ -46,6 +47,8 @@ export type EditingTransaction = {
   kind: TxKind;
   /** Kierunek oszczednosci; przy pozostalych typach pusty. */
   savingFlow?: SavingFlow | null;
+  /** Czym zaplacono; null = bez etykiety. */
+  paymentLabel?: PaymentLabel | null;
   title: string;
   amountCents: number;
   categoryId: string;
@@ -170,6 +173,7 @@ function TransactionFormFields({
   const initial = editing ?? prefill;
   const [kind, setKind] = useState<TxKind>(initial?.kind ?? "expense");
   const [savingFlow, setSavingFlow] = useState<SavingFlow>(initial?.savingFlow ?? "deposit");
+  const [paymentLabel, setPaymentLabel] = useState<PaymentLabel | null>(initial?.paymentLabel ?? null);
   const [amount, setAmount] = useState(initial?.amountCents ? (initial.amountCents / 100).toFixed(2).replace(".", ",") : "");
   const [title, setTitle] = useState(initial?.title ?? "");
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? "");
@@ -366,6 +370,7 @@ function TransactionFormFields({
       const splitInput = {
         kind,
         savingFlow,
+        paymentLabel,
         title,
         date,
         isPaid,
@@ -398,6 +403,7 @@ function TransactionFormFields({
       setPendingInput({
         kind,
         savingFlow,
+        paymentLabel,
         title,
         amountCents,
         categoryId,
@@ -421,6 +427,7 @@ function TransactionFormFields({
           const fields = {
             kind,
             savingFlow,
+            paymentLabel,
             title,
             amountCents,
             categoryId,
@@ -446,6 +453,7 @@ function TransactionFormFields({
             ? await createRecurringEntry(householdId, walletId, {
                 kind,
                 savingFlow,
+                paymentLabel,
                 title,
                 amountCents,
                 categoryId,
@@ -460,6 +468,7 @@ function TransactionFormFields({
             : await createTransaction(householdId, walletId, {
                 kind,
                 savingFlow,
+                paymentLabel,
                 title,
                 amountCents,
                 categoryId,
@@ -691,6 +700,33 @@ function TransactionFormFields({
               {isRefund && <p className="mt-1 text-sm text-muted-foreground">{t.refundHint}</p>}
             </div>
           )}
+        </div>
+
+        {/* Czym zaplacono. Wybrana etykieta odklikuje sie ponownym dotknieciem — wiekszosc
+            platnosci zadnej nie potrzebuje, wiec powrot do "bez etykiety" musi byc latwy. */}
+        <div>
+          <label className="mb-1.5 block text-base font-medium">{t.paymentLabelField}</label>
+          <div className="flex flex-wrap gap-2">
+            {PAYMENT_LABELS.map((label) => {
+              const active = paymentLabel === label.key;
+              return (
+                <button
+                  key={label.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setPaymentLabel(active ? null : label.key)}
+                  className="min-h-11 rounded-full border px-3 text-sm font-medium sm:min-h-9"
+                  style={
+                    active
+                      ? { ...labelChipStyle(label.color), borderColor: label.color }
+                      : { borderColor: "var(--border)", color: "var(--muted-foreground)" }
+                  }
+                >
+                  {label.name}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div>

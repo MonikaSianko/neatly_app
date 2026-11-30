@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { savingFields } from "@/lib/saving";
 import type { SavingFlow, TxKind } from "@/lib/summary";
+import type { PaymentLabel } from "@/lib/payment-labels";
 import { addDays, diffDays, isoOf, parseMonthParam, toDate, type YearMonth } from "@/lib/month";
 import { ensureMonthMaterialized } from "@/lib/materialize";
 
@@ -18,6 +19,8 @@ export type RecurringEntryInput = {
   kind: TxKind;
   /** Kierunek oszczednosci; przy pozostalych typach nieuzywany. */
   savingFlow?: SavingFlow | null;
+  /** Czym zaplacono; null = bez etykiety. */
+  paymentLabel?: PaymentLabel | null;
   title: string;
   amountCents: number;
   categoryId: string;
@@ -51,6 +54,7 @@ export async function createRecurringEntry(householdId: string, walletId: string
       wallet_id: walletId,
       kind: input.kind,
       ...savingFields(input),
+      payment_label: input.paymentLabel ?? null,
       title: trimmed,
       amount_cents: input.amountCents,
       category_id: input.categoryId,
@@ -107,6 +111,7 @@ export async function convertToRecurring(
       wallet_id: walletId,
       kind: input.kind,
       ...savingFields(input),
+      payment_label: input.paymentLabel ?? null,
       title: trimmed,
       amount_cents: input.amountCents,
       category_id: input.categoryId,
@@ -132,6 +137,7 @@ export async function convertToRecurring(
     .update({
       kind: input.kind,
       ...savingFields(input),
+      payment_label: input.paymentLabel ?? null,
       title: trimmed,
       amount_cents: input.amountCents,
       category_id: input.categoryId,
@@ -209,6 +215,7 @@ export async function updateRecurringEntry(
       .update({
         kind: input.kind,
         ...savingFields(input),
+        payment_label: input.paymentLabel ?? null,
         title: trimmed,
         amount_cents: input.amountCents,
         category_id: input.categoryId,
@@ -250,6 +257,7 @@ export async function updateRecurringEntry(
         wallet_id: walletId,
         kind: input.kind,
         ...savingFields(input),
+        payment_label: input.paymentLabel ?? null,
         title: trimmed,
         amount_cents: input.amountCents,
         category_id: input.categoryId,
@@ -282,6 +290,7 @@ export async function updateRecurringEntry(
           .update({
             kind: input.kind,
             ...savingFields(input),
+            payment_label: input.paymentLabel ?? null,
             title: trimmed,
             amount_cents: input.amountCents,
             category_id: input.categoryId,
@@ -308,6 +317,7 @@ export async function updateRecurringEntry(
       .update({
         kind: input.kind,
         ...savingFields(input),
+        payment_label: input.paymentLabel ?? null,
         title: trimmed,
         amount_cents: input.amountCents,
         category_id: input.categoryId,
@@ -353,6 +363,7 @@ export async function updateRecurringEntry(
     .update({
       kind: input.kind,
       ...savingFields(input),
+      payment_label: input.paymentLabel ?? null,
       title: trimmed,
       amount_cents: input.amountCents,
       category_id: input.categoryId,
@@ -386,6 +397,7 @@ export async function updateRecurringEntry(
     .update({
       kind: input.kind,
       ...savingFields(input),
+      payment_label: input.paymentLabel ?? null,
       title: trimmed,
       amount_cents: input.amountCents,
       category_id: input.categoryId,
@@ -407,6 +419,7 @@ export async function updateRecurringEntry(
     .update({
       kind: input.kind,
       ...savingFields(input),
+      payment_label: input.paymentLabel ?? null,
       title: trimmed,
       amount_cents: input.amountCents,
       category_id: input.categoryId,

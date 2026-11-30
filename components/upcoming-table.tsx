@@ -43,6 +43,8 @@ import { useAction } from "@/lib/use-action";
 import { pendingRows } from "@/lib/pending-signal";
 import { categoryDisplayName } from "@/lib/i18n";
 import type { SavingFlow, TxKind } from "@/lib/summary";
+import { PaymentLabelChip } from "@/components/payment-label-chip";
+import { paymentLabel, type PaymentLabel } from "@/lib/payment-labels";
 
 /**
  * Po ktorej stronie stoi pozycja w sumach: wyplata z oszczednosci wraca na konto, wiec
@@ -86,6 +88,8 @@ export type UpcomingRow = {
   kind: TxKind;
   /** Kierunek oszczednosci; przy pozostalych typach pusty. */
   saving_flow: SavingFlow | null;
+  /** Czym zaplacono; null = bez etykiety. */
+  payment_label: string | null;
   title: string;
   amount_cents: number;
   category_id: string;
@@ -379,6 +383,8 @@ export function UpcomingTable({
     const parts = group.parts.length > 0 ? group.parts : [group.head];
     const words = [
       group.head.title,
+      // Po to, zeby "paypo" wylowilo z listy wszystkie platnosci odroczone.
+      paymentLabel(group.head.payment_label)?.name ?? "",
       ...parts.map((p) => p.split_label ?? ""),
       ...parts.map((p) => {
         const cat = categoryById.get(p.category_id);
@@ -445,6 +451,7 @@ export function UpcomingTable({
       id: row.id,
       kind: row.kind,
       savingFlow: row.saving_flow,
+      paymentLabel: row.payment_label as PaymentLabel | null,
       title: row.title,
       amountCents: group.total,
       categoryId: row.category_id,
@@ -540,6 +547,7 @@ export function UpcomingTable({
               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: cat?.color }} />
             )}
             <span className="truncate text-base font-medium">{rowTitle(row)}</span>
+            <PaymentLabelChip value={row.payment_label} />
             {row.is_refund && (
               <Undo2 className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--neatly-primary-dark)" }} aria-label={t.refundOne} />
             )}
@@ -646,6 +654,7 @@ export function UpcomingTable({
         </span>
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="truncate">{rowTitle(row)}</span>
+          <PaymentLabelChip value={row.payment_label} />
           {row.kind === "saving" && (
             <PiggyBank className="h-3.5 w-3.5 shrink-0" style={{ color: kindColor(row) }} aria-label={kindLabel(row, t)} />
           )}

@@ -4,11 +4,14 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { savingFields } from "@/lib/saving";
 import type { SavingFlow, TxKind } from "@/lib/summary";
+import type { PaymentLabel } from "@/lib/payment-labels";
 
 export type TransactionInput = {
   kind: TxKind;
   /** Kierunek oszczednosci; przy pozostalych typach nieuzywany. */
   savingFlow?: SavingFlow | null;
+  /** Czym zaplacono; null = bez etykiety. */
+  paymentLabel?: PaymentLabel | null;
   title: string;
   amountCents: number;
   categoryId: string;
@@ -51,6 +54,7 @@ export async function createTransaction(householdId: string, walletId: string, i
     wallet_id: walletId,
     kind: input.kind,
     ...savingFields(input),
+    payment_label: input.paymentLabel ?? null,
     title: trimmed,
     amount_cents: input.amountCents,
     category_id: input.categoryId,
@@ -86,6 +90,7 @@ export async function updateTransaction(id: string, input: TransactionInput) {
     .update({
       kind: input.kind,
       ...savingFields(input),
+      payment_label: input.paymentLabel ?? null,
       title: trimmed,
       amount_cents: input.amountCents,
       category_id: input.categoryId,

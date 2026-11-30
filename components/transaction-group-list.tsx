@@ -38,11 +38,14 @@ import { useAction } from "@/lib/use-action";
 import { pendingRows } from "@/lib/pending-signal";
 import { categoryDisplayName } from "@/lib/i18n";
 import type { SavingFlow, TxKind } from "@/lib/summary";
+import { PaymentLabelChip } from "@/components/payment-label-chip";
+import type { PaymentLabel } from "@/lib/payment-labels";
 
 export type TxRow = {
   id: string;
   kind: TxKind;
   saving_flow: SavingFlow | null;
+  payment_label: string | null;
   title: string;
   amount_cents: number;
   date: string;
@@ -182,6 +185,7 @@ export function TransactionGroupList({
       // Zwrot lezy w grupie wydatkow, ale sam jest przychodem — formularz musi dostac jego wlasny rodzaj.
       kind: row.kind,
       savingFlow: row.saving_flow,
+      paymentLabel: row.payment_label as PaymentLabel | null,
       title: row.title,
       amountCents: split ? split.total : row.amount_cents,
       categoryId: row.category_id,
@@ -290,6 +294,7 @@ export function TransactionGroupList({
                         </label>
                         <span className="flex min-w-0 flex-1 items-center gap-1.5 text-base">
                           <span className="truncate">{rowTitle(row)}</span>
+                          <PaymentLabelChip value={row.payment_label} />
                           {row.is_refund && (
                             <Undo2
                               className="h-3.5 w-3.5 shrink-0"

@@ -61,7 +61,7 @@ export async function MonthContent({
     supabase
       .from("transactions")
       .select(
-        "id, kind, saving_flow, title, amount_cents, category_id, date, is_paid, created_at, recurring_rule_id, payment_url, grace_days, note, is_automatic, split_group_id, split_label, is_refund, refund_of_id"
+        "id, kind, saving_flow, payment_label, title, amount_cents, category_id, date, is_paid, created_at, recurring_rule_id, payment_url, grace_days, note, is_automatic, split_group_id, split_label, is_refund, refund_of_id"
       )
       .eq("household_id", householdId)
       .eq("wallet_id", walletId)

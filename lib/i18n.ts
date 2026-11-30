@@ -14,6 +14,7 @@ export const STR = {
     savingHint:
       "Wpłata zdejmuje pieniądze z konta i liczy się do wydatków miesiąca, wypłata wraca i liczy się do przychodów. Obie sumują się dodatkowo w pozycji Oszczędności.",
     includedHint: "odłożone, ujęte wyżej",
+    paymentLabelField: "Etykieta",
     upcoming: "Płatności", noUpcoming: "Nic nie czeka na opłacenie w tym miesiącu.",
     monthSummary: "Podsumowanie miesiąca", allWallets: "Wszystkie portfele",
     walletsCount: "portfele",
@@ -118,6 +119,7 @@ export const STR = {
     savingHint:
       "A deposit leaves the account and counts towards the month's expenses; a withdrawal comes back and counts as income. Either way it also adds up under Savings.",
     includedHint: "set aside, included above",
+    paymentLabelField: "Label",
     upcoming: "Payments", noUpcoming: "Nothing waiting to be paid this month.",
     monthSummary: "Month summary", allWallets: "All wallets",
     walletsCount: "wallets",

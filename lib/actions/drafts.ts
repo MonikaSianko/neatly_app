@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { savingFields } from "@/lib/saving";
 import type { SavingFlow, TxKind } from "@/lib/summary";
+import type { PaymentLabel } from "@/lib/payment-labels";
 import { ensureMonthMaterialized } from "@/lib/materialize";
 import { parseMonthParam } from "@/lib/month";
 import type { RecurrencePattern } from "@/lib/actions/recurring";
@@ -12,6 +13,8 @@ export type DraftRowInput = {
   kind: TxKind;
   /** Kierunek oszczednosci; przy pozostalych typach nieuzywany. */
   savingFlow?: SavingFlow | null;
+  /** Czym zaplacono; null = bez etykiety. */
+  paymentLabel?: PaymentLabel | null;
   title: string;
   amountCents: number;
   categoryId: string;
@@ -35,6 +38,7 @@ export async function saveDraftRows(householdId: string, walletId: string, rows:
         wallet_id: walletId,
         kind: r.kind,
         ...savingFields(r),
+        payment_label: r.paymentLabel ?? null,
         title: r.title.trim(),
         amount_cents: r.amountCents,
         category_id: r.categoryId,
@@ -55,6 +59,7 @@ export async function saveDraftRows(householdId: string, walletId: string, rows:
         wallet_id: walletId,
         kind: r.kind,
         ...savingFields(r),
+        payment_label: r.paymentLabel ?? null,
         title: r.title.trim(),
         amount_cents: r.amountCents,
         category_id: r.categoryId,
