@@ -17,6 +17,7 @@ import {
   Trash2,
   Undo2,
   Search,
+  Tag,
 } from "lucide-react";
 import { NotePopover } from "@/components/note-popover";
 import { CategoryCombobox } from "@/components/category-combobox";
@@ -44,7 +45,7 @@ import { pendingRows } from "@/lib/pending-signal";
 import { categoryDisplayName } from "@/lib/i18n";
 import type { SavingFlow, TxKind } from "@/lib/summary";
 import { PaymentLabelChip } from "@/components/payment-label-chip";
-import { paymentLabel, type PaymentLabel } from "@/lib/payment-labels";
+import { PAYMENT_LABELS, paymentLabel, labelChipStyle, type PaymentLabel } from "@/lib/payment-labels";
 
 /**
  * Po ktorej stronie stoi pozycja w sumach: wyplata z oszczednosci wraca na konto, wiec
@@ -130,6 +131,15 @@ const GRID = "grid grid-cols-[28px_1.5fr_1.1fr_90px_86px_128px_120px_32px_32px]"
 /** Ile oplaconych pozycji widac bez rozwijania — swieza historia pod reka, reszta schowana. */
 const PAID_PREVIEW = 5;
 
+/**
+ * Kolejna etykieta po kliknieciu w wierszu roboczym: brak -> Allegro Pay -> PayPo -> CC -> brak.
+ * Przelacznik zamiast listy, bo w wierszu nie ma miejsca na rozwijane menu, a etykiet jest kilka.
+ */
+function nextPaymentLabel(current: PaymentLabel | null): PaymentLabel | null {
+  const i = PAYMENT_LABELS.findIndex((l) => l.key === current);
+  return i + 1 < PAYMENT_LABELS.length ? PAYMENT_LABELS[i + 1].key : null;
+}
+
 type DraftRow = {
   key: string;
   kind: "expense" | "income";
@@ -138,6 +148,8 @@ type DraftRow = {
   date: string;
   amount: string;
   isPaid: boolean;
+  /** Czym zaplacono; null = bez etykiety. */
+  paymentLabel: PaymentLabel | null;
 };
 
 let keySeq = 0;
@@ -148,7 +160,7 @@ const nextKey = () => `draft-${++keySeq}-${Date.now()}`;
  * czyli pozycje juz rozliczone. Przyszle zobowiazania dodaje sie pojedynczo przyciskiem "+".
  */
 function mkRow(kind: "expense" | "income", categoryId: string, date: string, patch: Partial<DraftRow> = {}): DraftRow {
-  return { key: nextKey(), kind, title: "", categoryId, date, amount: "", isPaid: true, ...patch };
+  return { key: nextKey(), kind, title: "", categoryId, date, amount: "", isPaid: true, paymentLabel: null, ...patch };
 }
 
 export function UpcomingTable({
@@ -212,7 +224,11 @@ export function UpcomingTable({
   function addRow() {
     setDrafts((prev) => {
       const last = prev[prev.length - 1];
-      const next = mkRow(last?.kind ?? "expense", last?.categoryId ?? catsOf("expense")[0]?.id ?? "", last?.date ?? defaultDate);
+      // Etykieta przechodzi na kolejny wiersz jak data i kategoria: wyciag z Allegro Pay czy karty
+      // przepisuje sie w calosci, wiec zwykle wszystkie wiersze maja te sama.
+      const next = mkRow(last?.kind ?? "expense", last?.categoryId ?? catsOf("expense")[0]?.id ?? "", last?.date ?? defaultDate, {
+        paymentLabel: last?.paymentLabel ?? null,
+      });
       setTimeout(() => lastInputRef.current?.focus(), 30);
       return [...prev, next];
     });
@@ -257,7 +273,10 @@ export function UpcomingTable({
 
     setDrafts((prev) => {
       const base = prev[i];
-      const made = parsed.map((p) => mkRow(base?.kind ?? "expense", base?.categoryId ?? catsOf("expense")[0]?.id ?? "", base?.date ?? defaultDate, p));
+      const made = parsed.map((p) => mkRow(base?.kind ?? "expense", base?.categoryId ?? catsOf("expense")[0]?.id ?? "", base?.date ?? defaultDate, {
+        paymentLabel: base?.paymentLabel ?? null,
+        ...p,
+      }));
       return [...prev.slice(0, i), ...made, ...prev.slice(i + 1)];
     });
   }
@@ -271,6 +290,7 @@ export function UpcomingTable({
       categoryId: r.categoryId,
       date: r.date,
       isPaid: r.isPaid,
+      paymentLabel: r.paymentLabel,
       ...(cents ? { amountCents: cents } : {}),
     };
   }
@@ -433,6 +453,7 @@ export function UpcomingTable({
       categoryId: r.categoryId,
       date: r.date,
       isPaid: r.isPaid,
+      paymentLabel: r.paymentLabel,
     }));
     // Wiersze robocze znikaja od razu po zapisie, wiec az do odswiezenia trzymaja miejsce szkielety.
     input.forEach(() => pendingRows.start());
@@ -954,6 +975,21 @@ export function UpcomingTable({
                     onKeyDown={(e) => onKeyDown(e, i, isLast)}
                     className="w-full min-w-0 rounded-sm bg-transparent text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
+                  {(() => {
+                    const label = paymentLabel(r.paymentLabel);
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => update(i, { paymentLabel: nextPaymentLabel(r.paymentLabel) })}
+                        title={t.paymentLabelField}
+                        aria-label={`${t.paymentLabelField}: ${label?.name ?? "—"}`}
+                        className="tap-target flex h-6 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        style={label ? labelChipStyle(label.color) : undefined}
+                      >
+                        {label ? label.name : <Tag className="h-3.5 w-3.5" />}
+                      </button>
+                    );
+                  })()}
                 </div>
 
                 <div className="flex min-w-0 items-center gap-1">
