@@ -151,6 +151,8 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* W poziomie wciecie ekranu iPhone'a zaslanialoby skraj tresci. */
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
     /* Zabezpieczenie przed poziomym przewijaniem strony. Arkusz pelnoekranowy jest
        pozycjonowany wzgledem layout viewportu, wiec cokolwiek wystajacego w bok rozciaga
        tez jego — modal przestaje zajmowac dokladnie szerokosc ekranu i daje sie przesuwac.

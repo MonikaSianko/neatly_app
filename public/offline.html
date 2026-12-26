@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#FBFBFB" />
+    <title>Neatly</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; }
+      body {
+        min-height: 100vh; min-height: 100dvh; padding: 24px;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+        background: #fbfbfb; color: #29292e; text-align: center;
+        font: 16px/1.5 "Noto Sans JP", system-ui, sans-serif;
+      }
+      svg { width: 64px; height: 64px; margin-bottom: 8px; }
+      h1 { font-size: 20px; font-weight: 600; }
+      p { max-width: 300px; color: #6c6c75; }
+      button {
+        margin-top: 8px; min-height: 44px; padding: 10px 20px; border: 0; border-radius: 10px;
+        background: #5865f2; color: #fff; font: inherit; font-weight: 500;
+      }
+    </style>
+  </head>
+  <body>
+    <svg viewBox="0 0 512 512" aria-hidden="true">
+      <rect width="512" height="512" rx="114" fill="#5865f2" />
+      <rect x="112" y="152" width="288" height="52" rx="26" fill="#fff" />
+      <rect x="112" y="230" width="224" height="52" rx="26" fill="#fff" fill-opacity=".82" />
+      <rect x="112" y="308" width="144" height="52" rx="26" fill="#fff" fill-opacity=".64" />
+    </svg>
+    <h1 id="title">Brak internetu</h1>
+    <p id="text">Neatly potrzebuje połączenia, żeby pokazać aktualny budżet.</p>
+    <button id="retry" type="button">Spróbuj ponownie</button>
+    <script>
+      if (/(?:^|; )neatly-locale=en/.test(document.cookie)) {
+        document.documentElement.lang = "en";
+        document.getElementById("title").textContent = "No internet";
+        document.getElementById("text").textContent = "Neatly needs a connection to show your current budget.";
+        document.getElementById("retry").textContent = "Try again";
+      }
+      document.getElementById("retry").onclick = () => location.reload();
+      addEventListener("online", () => location.reload());
+    </script>
+  </body>
+</html>
