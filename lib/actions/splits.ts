@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { savingFields } from "@/lib/saving";
+import { periodDate } from "@/lib/period";
 import type { SavingFlow, TxKind } from "@/lib/summary";
 import type { PaymentLabel } from "@/lib/payment-labels";
 
@@ -54,6 +55,8 @@ function sharedFields(input: SplitInput, paidAt: string | null) {
     is_automatic: input.isAutomatic,
     recurring_rule_id: null,
     is_exception: false,
+    // Czesci platnosci licza sie tam, gdzie wypada jej data.
+    budget_month: null,
   };
 }
 
@@ -196,6 +199,7 @@ export async function mergeSplitToSingle(
     graceDays: number;
     note: string | null;
     isAutomatic: boolean;
+    budgetMonth?: string | null;
   }
 ) {
   if (!input.title.trim()) return { error: "Podaj tytuł." };
@@ -236,6 +240,7 @@ export async function mergeSplitToSingle(
       grace_days: input.graceDays,
       note: input.note,
       is_automatic: input.isAutomatic,
+      budget_month: periodDate(input.budgetMonth),
       split_group_id: null,
       split_label: null,
     })

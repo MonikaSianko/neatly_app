@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { savingFields } from "@/lib/saving";
+import { periodDate } from "@/lib/period";
 import type { SavingFlow, TxKind } from "@/lib/summary";
 import type { PaymentLabel } from "@/lib/payment-labels";
 import { addDays, diffDays, isoOf, parseMonthParam, toDate, type YearMonth } from "@/lib/month";
@@ -30,6 +31,8 @@ export type RecurringEntryInput = {
   graceDays: number;
   note: string | null;
   isAutomatic: boolean;
+  /** Dotyczy tylko zapisywanej raty — kolejne licza sie wedlug swoich dat. */
+  budgetMonth?: string | null;
   pattern: RecurrencePattern;
 };
 
@@ -75,12 +78,17 @@ export async function createRecurringEntry(householdId: string, walletId: string
 
   await ensureMonthMaterialized(supabase, householdId, walletId, ymFromDate(input.date));
 
-  if (input.isPaid) {
-    await supabase
+  if (input.isPaid || input.budgetMonth) {
+    const { error: firstError } = await supabase
       .from("transactions")
-      .update({ is_paid: true, paid_at: new Date().toISOString() })
+      .update({
+        is_paid: input.isPaid,
+        paid_at: input.isPaid ? new Date().toISOString() : null,
+        budget_month: periodDate(input.budgetMonth),
+      })
       .eq("recurring_rule_id", rule.id)
       .eq("date", input.date);
+    if (firstError) return { error: firstError.message };
   }
 
   revalidatePath("/");
@@ -148,6 +156,7 @@ export async function convertToRecurring(
       grace_days: input.graceDays,
       note: input.note,
       is_automatic: input.isAutomatic,
+      budget_month: periodDate(input.budgetMonth),
       recurring_rule_id: rule.id,
       is_exception: false,
     })
@@ -227,6 +236,7 @@ export async function updateRecurringEntry(
         grace_days: input.graceDays,
         note: input.note,
         is_automatic: input.isAutomatic,
+        budget_month: periodDate(input.budgetMonth),
       })
       .eq("id", transactionId);
     if (error) return { error: error.message };
@@ -330,6 +340,7 @@ export async function updateRecurringEntry(
         grace_days: input.graceDays,
         note: input.note,
         is_automatic: input.isAutomatic,
+        budget_month: periodDate(input.budgetMonth),
       })
       .eq("id", transactionId);
     if (updateError) return { error: updateError.message };
@@ -409,6 +420,7 @@ export async function updateRecurringEntry(
       grace_days: input.graceDays,
       note: input.note,
       is_automatic: input.isAutomatic,
+      budget_month: periodDate(input.budgetMonth),
     })
     .eq("id", transactionId);
   if (currentError) return { error: currentError.message };

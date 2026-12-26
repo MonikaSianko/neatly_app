@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Check, ChartPie, Home, Languages, LogOut, Menu, Tags } from "lucide-react";
+import { Check, ChartPie, Home, Languages, LogOut, Menu, Settings, Tags } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -119,6 +119,17 @@ export function UserMenu({
                   <Home className="h-5 w-5 text-muted-foreground" />
                   {t.household}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSheetOpen(false);
+                    router.push("/settings");
+                  }}
+                  className="flex min-h-12 items-center gap-3 rounded-[10px] px-3 text-left text-[17px] active:bg-muted"
+                >
+                  <Settings className="h-5 w-5 text-muted-foreground" />
+                  {t.settings}
+                </button>
 
                 <div className="mt-1 border-t border-border pt-2">
                   <div className="flex items-center gap-3 px-3 py-2 text-sm font-medium text-muted-foreground">
@@ -175,6 +186,10 @@ export function UserMenu({
             <DropdownMenuItem onClick={() => router.push("/household")}>
               <Home className="h-4 w-4" />
               {t.household}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => router.push("/settings")}>
+              <Settings className="h-4 w-4" />
+              {t.settings}
             </DropdownMenuItem>
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>

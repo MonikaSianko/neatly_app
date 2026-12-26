@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { savingFields } from "@/lib/saving";
+import { periodDate } from "@/lib/period";
 import type { SavingFlow, TxKind } from "@/lib/summary";
 import type { PaymentLabel } from "@/lib/payment-labels";
 
@@ -24,6 +25,8 @@ export type TransactionInput = {
   /** Zwrot ksieguje sie w kategorii zwracanej platnosci i pomniejsza jej wydatki. */
   isRefund?: boolean;
   refundOfId?: string | null;
+  /** Okres, do ktorego recznie zaliczono przychod ("RRRR-MM"); null = decyduje data. */
+  budgetMonth?: string | null;
 };
 
 /** Zwrot bez wskazanej platnosci nie ma czego pomniejszac — reszta reguly pilnuje baza. */
@@ -65,6 +68,7 @@ export async function createTransaction(householdId: string, walletId: string, i
     grace_days: input.graceDays,
     note: input.note,
     is_automatic: input.isAutomatic,
+    budget_month: periodDate(input.budgetMonth),
     ...refundFields(input),
   });
 
@@ -101,6 +105,7 @@ export async function updateTransaction(id: string, input: TransactionInput) {
       grace_days: input.graceDays,
       note: input.note,
       is_automatic: input.isAutomatic,
+      budget_month: periodDate(input.budgetMonth),
       ...refundFields(input),
     })
     .eq("id", id);

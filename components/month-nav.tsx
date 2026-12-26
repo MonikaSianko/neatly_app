@@ -3,13 +3,14 @@
 import { useState, useTransition } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type YearMonth, monthKey, monthLabel, shiftMonth } from "@/lib/month";
+import { type YearMonth, monthKey, shiftMonth } from "@/lib/month";
 import { useLocale } from "@/components/locale-provider";
 import { usePendingSignal } from "@/components/pending-provider";
 
 const INTL_LOCALE = { pl: "pl-PL", en: "en-GB" } as const;
 
-export function MonthNav({ ym }: { ym: YearMonth }) {
+/** Etykieta przychodzi z serwera: okres budzetowy podpisujemy datami, pelny miesiac — nazwa. */
+export function MonthNav({ ym, label }: { ym: YearMonth; label: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -45,10 +46,10 @@ export function MonthNav({ ym }: { ym: YearMonth }) {
           setPickerYear(ym.y);
           setOpen(!open);
         }}
-        className="min-h-11 min-w-0 truncate rounded-[10px] px-2 sm:min-w-28 text-center text-base font-medium capitalize transition-opacity hover:bg-muted sm:min-h-9"
+        className="min-h-11 min-w-0 truncate rounded-[10px] px-2 sm:min-w-28 text-center text-base font-medium transition-opacity hover:bg-muted sm:min-h-9"
         style={{ opacity: pending ? 0.5 : 1 }}
       >
-        {monthLabel(ym, locale)}
+        {label}
       </button>
       <button
         type="button"

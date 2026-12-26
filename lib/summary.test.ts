@@ -6,8 +6,7 @@ import {
   sumSummaries,
   categoryTotals,
   incomeByCategory,
-  savingsByCategory,
-} from "./summary";
+  savingsByCategory, budgetOverview } from "./summary";
 
 const groceries = "cat-groceries";
 const car = "cat-car";
@@ -387,5 +386,27 @@ describe("balans na teraz trzyma sie stanu konta", () => {
     const summary = computeSummary(tx, budgets, 100000);
 
     expect(summary.balanceNow - summary.balanceWithBudgets).toBe(summary.plannedExpenses - summary.actualExpenses);
+  });
+});
+
+describe("budgetOverview", () => {
+  const tx = [
+    { kind: "income" as const, amount_cents: 1150000, is_paid: true, category_id: salary },
+    { kind: "expense" as const, amount_cents: 112000, is_paid: true, category_id: groceries },
+    { kind: "expense" as const, amount_cents: 230000, is_paid: false, category_id: car },
+  ];
+  const budgets = [{ category_id: groceries, amount_cents: 200000 }];
+
+  it("splits the period's income into paid, waiting and left", () => {
+    const summary = computeSummary(tx, budgets, 0);
+    const view = budgetOverview(summary);
+    expect(view.waiting).toBe(230000);
+    expect(view.left).toBe(808000);
+    expect(view.afterLimits).toBe(720000);
+    expect(summary.paidOut + view.waiting + view.left).toBe(summary.income);
+  });
+
+  it("ignores money carried over on the account", () => {
+    expect(budgetOverview(computeSummary(tx, budgets, 999999))).toEqual(budgetOverview(computeSummary(tx, budgets, 0)));
   });
 });

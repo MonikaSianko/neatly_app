@@ -6,7 +6,9 @@ import { BudgetTiles, type BudgetRow } from "@/components/budget-tiles";
 import { OpeningBalance } from "@/components/opening-balance";
 import { SummaryCard } from "@/components/summary-card";
 import { createClient } from "@/lib/supabase/server";
-import { monthRange, isoToday, type YearMonth } from "@/lib/month";
+import type { BudgetView } from "@/components/view-toggle";
+import { isoToday, monthKey, type YearMonth } from "@/lib/month";
+import { inPeriodFilter, monthsIn, rangeDays, type DateRange } from "@/lib/period";
 import { computeSummary, categorySpent, type TxKind } from "@/lib/summary";
 import { ensureMonthMaterialized, settleAutomaticPayments } from "@/lib/materialize";
 import { t as translate, type Locale } from "@/lib/i18n";
@@ -23,7 +25,7 @@ type Category = {
 };
 
 /**
- * Wszystko, co zalezy od wybranego portfela i miesiaca. Trzymane w osobnym komponencie,
+ * Wszystko, co zalezy od wybranego widoku i okresu. Trzymane w osobnym komponencie,
  * zeby strona mogla owinac je w <Suspense> — naglowek zostaje na ekranie, a tresc
  * pokazuje szkielet zamiast blokowac nawigacje do czasu odpowiedzi bazy.
  */
@@ -31,6 +33,8 @@ export async function MonthContent({
   householdId,
   walletId,
   ym,
+  view,
+  range,
   locale,
   categories,
   activeTab,
@@ -38,7 +42,11 @@ export async function MonthContent({
 }: {
   householdId: string;
   walletId: string;
+  /** Klucz okresu: miesiac, w ktorym sie zaczyna. Tym samym kluczem podpisane sa limity. */
   ym: YearMonth;
+  view: BudgetView;
+  /** Dni objete widokiem: okres budzetowy albo miesiac kalendarzowy. */
+  range: DateRange;
   locale: Locale;
   categories: Category[];
   activeTab: "upcoming" | "expense" | "income";
@@ -47,26 +55,31 @@ export async function MonthContent({
 }) {
   const supabase = await createClient();
   const dict = translate(locale);
-  const range = monthRange(ym);
-  const monthDate = `${range.from.slice(0, 7)}-01`;
+  const monthDate = `${monthKey(ym)}-01`;
   const today = isoToday();
 
   if (walletId) {
-    await ensureMonthMaterialized(supabase, householdId, walletId, ym);
+    // Okres od wyplaty zahacza zwykle o dwa miesiace, a raty dolicza sie miesiacami.
+    for (const month of monthsIn(range)) {
+      await ensureMonthMaterialized(supabase, householdId, walletId, month);
+    }
   }
   // Po materializacji, zeby swiezo utworzone wystapienia tez sie rozliczyly.
   await settleAutomaticPayments(supabase, householdId, today);
 
+  const selected = supabase
+    .from("transactions")
+    .select(
+      "id, kind, saving_flow, payment_label, title, amount_cents, category_id, date, is_paid, created_at, recurring_rule_id, payment_url, grace_days, note, is_automatic, split_group_id, split_label, is_refund, refund_of_id, budget_month"
+    )
+    .eq("household_id", householdId)
+    .eq("wallet_id", walletId);
+
   const [{ data: transactions }, { data: budgets }, { data: opening }, { data: recurringRules }] = await Promise.all([
-    supabase
-      .from("transactions")
-      .select(
-        "id, kind, saving_flow, payment_label, title, amount_cents, category_id, date, is_paid, created_at, recurring_rule_id, payment_url, grace_days, note, is_automatic, split_group_id, split_label, is_refund, refund_of_id"
-      )
-      .eq("household_id", householdId)
-      .eq("wallet_id", walletId)
-      .gte("date", range.from)
-      .lte("date", range.to),
+    // Budzet uwzglednia przychody zaliczone recznie do okresu; stan konta zna tylko daty.
+    view === "budget"
+      ? selected.or(inPeriodFilter(range, monthKey(ym)))
+      : selected.gte("date", range.from).lte("date", range.to),
     supabase
       .from("category_budgets")
       .select("id, category_id, amount_cents")
@@ -196,18 +209,26 @@ export async function MonthContent({
       <aside className="order-1 flex flex-col gap-4 xl:order-2">
         <SummaryCard
           summary={summary}
+          view={view}
+          ended={range.to < today}
+          daysLeft={range.from <= today && today <= range.to ? rangeDays({ from: today, to: range.to }) : null}
           opening={
-            <OpeningBalance householdId={householdId} walletId={walletId} ym={ym} openingCents={openingCents} />
+            view === "account" ? (
+              <OpeningBalance householdId={householdId} walletId={walletId} ym={ym} openingCents={openingCents} />
+            ) : null
           }
         />
 
-        <BudgetTiles
-          householdId={householdId}
-          walletId={walletId}
-          ym={ym}
-          categories={expenseCategories}
-          rows={budgetRows}
-        />
+        {/* Limity ustawia sie na okres, wiec przy miesiacu kalendarzowym nie ma ich z czym porownac. */}
+        {view === "budget" && (
+          <BudgetTiles
+            householdId={householdId}
+            walletId={walletId}
+            ym={ym}
+            categories={expenseCategories}
+            rows={budgetRows}
+          />
+        )}
       </aside>
 
       {/* Lewa kolumna: zakładki */}

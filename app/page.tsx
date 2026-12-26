@@ -5,13 +5,18 @@ import { MonthContent } from "@/components/month-content";
 import { MonthSkeleton } from "@/components/month-skeleton";
 import { FabAddButton } from "@/components/fab-add-button";
 import { createClient } from "@/lib/supabase/server";
+import { PeriodProvider } from "@/components/period-provider";
+import { ViewToggle, type BudgetView } from "@/components/view-toggle";
 import { parseMonthParam, monthKey, monthRange, isoToday } from "@/lib/month";
+import { periodLabel, periodOf, periodRange } from "@/lib/period";
+import { loadPeriodConfig } from "@/lib/period-config";
+import { WALLETS_ENABLED, visibleWallets } from "@/lib/wallets";
 import { resolveLocale } from "@/lib/locale";
 
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ wallet?: string; month?: string; tab?: string }>;
+  searchParams: Promise<{ wallet?: string; month?: string; tab?: string; view?: string }>;
 }) {
   const supabase = await createClient();
   const {
@@ -29,7 +34,7 @@ export default async function Home({
   if (!householdId) redirect("/household");
   const locale = await resolveLocale(profile?.locale);
 
-  const [{ data: wallets }, { data: categories }] = await Promise.all([
+  const [{ data: allWallets }, { data: categories }, periods] = await Promise.all([
     supabase
       .from("wallets")
       .select("id, name, emoji")
@@ -41,18 +46,23 @@ export default async function Home({
       .select("id, name, name_en, emoji, color, kind, position, is_archived")
       .eq("household_id", householdId)
       .order("position", { ascending: true }),
+    loadPeriodConfig(supabase, householdId),
   ]);
+  const wallets = visibleWallets(allWallets);
 
   const params = await searchParams;
   const activeWalletId =
-    (params.wallet && wallets?.some((w) => w.id === params.wallet) ? params.wallet : wallets?.[0]?.id) ?? "";
-  const ym = parseMonthParam(params.month);
+    (params.wallet && wallets.some((w) => w.id === params.wallet) ? params.wallet : wallets[0]?.id) ?? "";
+  const today = isoToday();
+  const view: BudgetView = params.view === "account" ? "account" : "budget";
+  // Bez miesiaca w adresie: w budzecie okres, ktory trwa, na koncie biezacy miesiac.
+  const ym = params.month || view === "account" ? parseMonthParam(params.month) : periodOf(periods, today);
+  const range = view === "budget" ? periodRange(periods, ym) : monthRange(ym);
+  const isCurrent = range.from <= today && today <= range.to;
+  const label = periodLabel(range, locale, today);
   const activeTab = (["upcoming", "expense", "income"] as const).includes(params.tab as never)
     ? (params.tab as "upcoming" | "expense" | "income")
     : "upcoming";
-
-  const today = isoToday();
-  const range = monthRange(ym);
 
   /**
    * Nowy wpis dziedziczy date pozycji wpisanej ostatnio — przy przepisywaniu wyciagu
@@ -67,9 +77,9 @@ export default async function Home({
    * Ten sam porzadek wybiera 5 pozycji widocznych w sekcji "Oplacone" (upcoming-table),
    * zeby domysl zgadzal sie z tym, co widac na ekranie.
    *
-   * Szukamy tylko w ogladanym miesiacu: data z innego miesiaca wypchnelaby swiezy wpis
+   * Szukamy tylko w ogladanym okresie: data z innego wypchnelaby swiezy wpis
    * poza widok, w ktorym sie go dodaje. Gdy nic nie jest jeszcze oplacone, zostaje
-   * dotychczasowa regula — dzis w biezacym miesiacu, pierwszy dzien w kazdym innym.
+   * dotychczasowa regula — dzis w biezacym okresie, pierwszy dzien w kazdym innym.
    */
   const { data: lastPaid } = activeWalletId
     ? await supabase
@@ -85,30 +95,35 @@ export default async function Home({
         .maybeSingle()
     : { data: null };
 
-  const monthDefault = ym.y === Number(today.slice(0, 4)) && ym.m === Number(today.slice(5, 7)) ? today : range.from;
-  const defaultDate = lastPaid?.date ?? monthDefault;
+  const defaultDate = lastPaid?.date ?? (isCurrent ? today : range.from);
 
   return (
-    <>
+    <PeriodProvider config={periods}>
       <Header
-        wallets={wallets ?? []}
+        wallets={wallets}
         activeWalletId={activeWalletId}
         householdId={householdId}
         categories={categories ?? []}
         email={user.email ?? null}
         ym={ym}
+        label={label.charAt(0).toUpperCase() + label.slice(1)}
+        showWalletSwitcher={WALLETS_ENABLED}
       />
 
       {/* Boczna kolumna dopiero od xl: wczesniej zabierala 320px i tabela nie miala gdzie sie zmiescic. */}
       {/* Dol strony odsuniety o wysokosc przycisku "+" razem z jego odstepem od krawedzi —
           inaczej przycisk siedzi na ostatnim wierszu tabeli i zasłania go na kazdym ekranie. */}
-      <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-4 px-2 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:px-4 md:pt-5 xl:grid xl:grid-cols-[1fr_320px] xl:items-start xl:gap-5">
-        {/* Klucz przelacza granice przy zmianie portfela/miesiaca, wiec szkielet pojawia sie od razu. */}
-        <Suspense key={`${activeWalletId}-${monthKey(ym)}`} fallback={<MonthSkeleton />}>
+      <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-4 px-2 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:px-4 md:pt-5 xl:grid xl:grid-cols-[1fr_320px] xl:content-start xl:items-start xl:gap-5">
+        <ViewToggle view={view} isCurrent={isCurrent} />
+
+        {/* Klucz przelacza granice przy zmianie widoku/okresu, wiec szkielet pojawia sie od razu. */}
+        <Suspense key={`${view}-${activeWalletId}-${monthKey(ym)}`} fallback={<MonthSkeleton />}>
           <MonthContent
             householdId={householdId}
             walletId={activeWalletId}
             ym={ym}
+            view={view}
+            range={range}
             locale={locale}
             categories={categories ?? []}
             activeTab={activeTab}
@@ -123,6 +138,6 @@ export default async function Home({
         categories={categories ?? []}
         defaultDate={defaultDate}
       />
-    </>
+    </PeriodProvider>
   );
 }

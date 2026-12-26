@@ -29,7 +29,12 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { TransactionForm, type EditingTransaction, type EditingRule } from "@/components/transaction-form";
+import {
+  TransactionForm,
+  type EditingTransaction,
+  type EditingRule,
+  type TransactionDraft,
+} from "@/components/transaction-form";
 import { ScopeDialog, type Scope } from "@/components/scope-dialog";
 import { deleteTransaction } from "@/lib/actions/transactions";
 import { deleteSplitTransaction, setSplitPaid } from "@/lib/actions/splits";
@@ -107,6 +112,8 @@ export type UpcomingRow = {
   /** Zwrot: przychod pomniejszajacy konkretny wydatek. */
   is_refund: boolean;
   refund_of_id: string | null;
+  /** Okres, do ktorego recznie zaliczono przychod; null = wynika z daty. */
+  budget_month: string | null;
 };
 
 /** Platnosc widziana tak, jak w banku: pojedyncza pozycja albo grupa czesci z suma kwot. */
@@ -140,17 +147,23 @@ function nextPaymentLabel(current: PaymentLabel | null): PaymentLabel | null {
   return i + 1 < PAYMENT_LABELS.length ? PAYMENT_LABELS[i + 1].key : null;
 }
 
-type DraftRow = {
+/** Wiersz roboczy niesie wszystko, co formularz: w tabeli widac czesc, reszte ustawia sie w oknie. */
+type DraftRow = Omit<TransactionDraft, "amountCents" | "budgetMonth"> & {
   key: string;
-  kind: "expense" | "income";
-  title: string;
-  categoryId: string;
-  date: string;
+  /** Tekst z pola, a nie grosze — kwote wpisuje sie znak po znaku. */
   amount: string;
-  isPaid: boolean;
-  /** Czym zaplacono; null = bez etykiety. */
-  paymentLabel: PaymentLabel | null;
+  /** Brak wartosci = formularz jeszcze o to nie pytal, wiec moze podpowiedziec. */
+  budgetMonth?: string | null;
 };
+
+/** Czy w oknie ustawiono cos, czego nie widac w kolumnach — wtedy przycisk edycji jest wyrozniony. */
+const hasDetails = (r: DraftRow) =>
+  !!(r.pattern || r.splitParts || r.isRefund || r.isAutomatic || r.note || r.paymentUrl || r.budgetMonth);
+
+const isFilled = (r: DraftRow) =>
+  !!r.title.trim() && (parseAmountToCents(r.amount) ?? 0) > 0 && !!(r.categoryId || r.splitParts);
+
+const isBlank = (r: DraftRow) => !r.title.trim() && !r.amount.trim() && !hasDetails(r);
 
 let keySeq = 0;
 const nextKey = () => `draft-${++keySeq}-${Date.now()}`;
@@ -159,8 +172,27 @@ const nextKey = () => `draft-${++keySeq}-${Date.now()}`;
  * Wiersz roboczy jest domyslnie oplacony: hurtowo przepisuje sie wyciag albo paragony,
  * czyli pozycje juz rozliczone. Przyszle zobowiazania dodaje sie pojedynczo przyciskiem "+".
  */
-function mkRow(kind: "expense" | "income", categoryId: string, date: string, patch: Partial<DraftRow> = {}): DraftRow {
-  return { key: nextKey(), kind, title: "", categoryId, date, amount: "", isPaid: true, paymentLabel: null, ...patch };
+function mkRow(kind: TxKind, categoryId: string, date: string, patch: Partial<DraftRow> = {}): DraftRow {
+  return {
+    key: nextKey(),
+    kind,
+    savingFlow: "deposit",
+    title: "",
+    categoryId,
+    date,
+    amount: "",
+    isPaid: true,
+    paymentLabel: null,
+    paymentUrl: null,
+    graceDays: 0,
+    note: null,
+    isAutomatic: false,
+    isRefund: false,
+    refundOfId: null,
+    pattern: null,
+    splitParts: null,
+    ...patch,
+  };
 }
 
 export function UpcomingTable({
@@ -187,6 +219,8 @@ export function UpcomingTable({
   const [drafts, setDrafts] = useState<DraftRow[]>([]);
   // Indeks wiersza roboczego otwartego w pelnym formularzu.
   const [draftIdx, setDraftIdx] = useState<number | null>(null);
+  // Po zapisie na liscie zostaly wiersze, ktorym czegos brakuje.
+  const [leftIncomplete, setLeftIncomplete] = useState(false);
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
   // Domyslnie w kolejnosci dodawania: ostatnio wpisana pozycja ląduje na koncu listy.
   const [sortKey, setSortKey] = useState<SortKey>("created");
@@ -219,14 +253,18 @@ export function UpcomingTable({
   }, [rows]);
 
   const categoryById = new Map(categories.map((c) => [c.id, c]));
-  const catsOf = (kind: "expense" | "income") => categories.filter((c) => c.kind === kind);
+  const catsOf = (kind: TxKind) => categories.filter((c) => c.kind === kind);
+  /** Kategoria dla kolejnego wiersza. Zwrot i podzial maja wlasna, ktorej nie ma co powielac. */
+  const inheritedCategory = (r: DraftRow | undefined) =>
+    r && !r.isRefund && !r.splitParts ? r.categoryId : (catsOf(r?.kind ?? "expense")[0]?.id ?? "");
 
   function addRow() {
     setDrafts((prev) => {
       const last = prev[prev.length - 1];
       // Etykieta przechodzi na kolejny wiersz jak data i kategoria: wyciag z Allegro Pay czy karty
       // przepisuje sie w calosci, wiec zwykle wszystkie wiersze maja te sama.
-      const next = mkRow(last?.kind ?? "expense", last?.categoryId ?? catsOf("expense")[0]?.id ?? "", last?.date ?? defaultDate, {
+      const next = mkRow(last?.kind ?? "expense", inheritedCategory(last), last?.date ?? defaultDate, {
+        savingFlow: last?.savingFlow ?? "deposit",
         paymentLabel: last?.paymentLabel ?? null,
       });
       setTimeout(() => lastInputRef.current?.focus(), 30);
@@ -273,10 +311,16 @@ export function UpcomingTable({
 
     setDrafts((prev) => {
       const base = prev[i];
-      const made = parsed.map((p) => mkRow(base?.kind ?? "expense", base?.categoryId ?? catsOf("expense")[0]?.id ?? "", base?.date ?? defaultDate, {
-        paymentLabel: base?.paymentLabel ?? null,
-        ...p,
-      }));
+      const made = parsed.map((p, k) =>
+        // Pierwsza linia trafia do wiersza, w ktorym wklejono — z tym, co juz w nim ustawiono.
+        k === 0 && base
+          ? { ...base, ...p, splitParts: null, categoryId: base.isRefund ? base.categoryId : inheritedCategory(base) }
+          : mkRow(base?.kind ?? "expense", inheritedCategory(base), base?.date ?? defaultDate, {
+              savingFlow: base?.savingFlow ?? "deposit",
+              paymentLabel: base?.paymentLabel ?? null,
+              ...p,
+            })
+      );
       return [...prev.slice(0, i), ...made, ...prev.slice(i + 1)];
     });
   }
@@ -286,13 +330,43 @@ export function UpcomingTable({
     const cents = parseAmountToCents(r.amount);
     return {
       kind: r.kind,
+      savingFlow: r.savingFlow,
       title: r.title,
       categoryId: r.categoryId,
       date: r.date,
       isPaid: r.isPaid,
       paymentLabel: r.paymentLabel,
+      paymentUrl: r.paymentUrl,
+      graceDays: r.graceDays,
+      note: r.note,
+      isAutomatic: r.isAutomatic,
+      isRefund: r.isRefund,
+      refundOfId: r.refundOfId,
+      budgetMonth: r.budgetMonth,
+      rule: r.pattern,
+      splitParts: r.splitParts?.map((part) => ({ id: "", ...part })),
       ...(cents ? { amountCents: cents } : {}),
     };
+  }
+
+  /** Powrot z okna: wiersz przyjmuje wszystko, co w nim ustawiono, i dalej czeka na wspolny zapis. */
+  function applyDraft(i: number, { amountCents, ...draft }: TransactionDraft) {
+    update(i, { ...draft, amount: amountCents ? (amountCents / 100).toFixed(2).replace(".", ",") : "" });
+    setDraftIdx(null);
+  }
+
+  /** Zmiana rodzaju uniewaznia to, co z niego wynikalo: kategorie, zwrot, podzial i okres. */
+  function flipKind(i: number, r: DraftRow) {
+    const kind = r.kind === "expense" ? "income" : "expense";
+    update(i, {
+      kind,
+      categoryId: catsOf(kind)[0]?.id ?? "",
+      savingFlow: "deposit",
+      isRefund: false,
+      refundOfId: null,
+      splitParts: null,
+      budgetMonth: undefined,
+    });
   }
 
   const isPaid = (row: UpcomingRow) => overrides[row.id] ?? row.is_paid;
@@ -417,7 +491,7 @@ export function UpcomingTable({
     return [group.total, ...parts.map((p) => p.amount_cents)].some((cents) => amountText(cents).includes(digits));
   }
 
-  const filled = drafts.filter((r) => r.title.trim() && (parseAmountToCents(r.amount) ?? 0) > 0);
+  const filled = drafts.filter(isFilled);
   const draftTotal = filled.reduce((sum, r) => sum + (parseAmountToCents(r.amount) ?? 0), 0);
   const allOpen = toGroups(rows.filter((r) => !isPaid(r)));
   const allPaid = toGroups(rows.filter(isPaid));
@@ -446,21 +520,22 @@ export function UpcomingTable({
 
   function saveAll() {
     if (filled.length === 0) return;
-    const input: DraftRowInput[] = filled.map((r) => ({
-      kind: r.kind,
-      title: r.title,
-      amountCents: parseAmountToCents(r.amount) ?? 0,
-      categoryId: r.categoryId,
-      date: r.date,
-      isPaid: r.isPaid,
-      paymentLabel: r.paymentLabel,
+    const input: DraftRowInput[] = filled.map(({ amount, ...r }) => ({
+      ...r,
+      amountCents: parseAmountToCents(amount) ?? 0,
     }));
     // Wiersze robocze znikaja od razu po zapisie, wiec az do odswiezenia trzymaja miejsce szkielety.
     input.forEach(() => pendingRows.start());
-    run(() => saveDraftRows(householdId, walletId, input), {
-      onSuccess: () => setDrafts([]),
-      onError: () => input.forEach(() => pendingRows.end()),
-    });
+    run(
+      async () => {
+        const result = await saveDraftRows(householdId, walletId, input);
+        // Schodza tylko zapisane wiersze: niedokonczone i te po bledzie czekaja na poprawke.
+        setDrafts((prev) => prev.filter((r) => !result.saved.includes(r.key) && !isBlank(r)));
+        return result;
+      },
+      { onError: () => input.forEach(() => pendingRows.end()) }
+    );
+    setLeftIncomplete(drafts.some((r) => !isFilled(r) && !isBlank(r)));
   }
 
   /** Edycje otwiera menu (...) — i na telefonie, i na desktopie, z jednego zrodla danych. */
@@ -486,6 +561,7 @@ export function UpcomingTable({
       rule: row.recurring_rule_id ? rules[row.recurring_rule_id] ?? null : null,
       isRefund: row.is_refund,
       refundOfId: row.refund_of_id,
+      budgetMonth: row.budget_month?.slice(0, 7) ?? null,
       splitGroupId: split ? group.key : null,
       splitParts: split
         ? group.parts.map((p) => ({
@@ -950,18 +1026,17 @@ export function UpcomingTable({
               >
                 <button
                   type="button"
-                  onClick={() => {
-                    const k = r.kind === "expense" ? "income" : "expense";
-                    update(i, { kind: k, categoryId: catsOf(k)[0]?.id ?? "" });
-                  }}
+                  onClick={() => flipKind(i, r)}
                   className="tap-target mx-auto flex h-6 w-6 items-center justify-center rounded-full border border-border"
-                  style={{ color: r.kind === "expense" ? "var(--destructive)" : "var(--neatly-primary-dark)" }}
-                  aria-label={r.kind === "expense" ? t.expense : t.incomeOne}
+                  style={{ color: kindColor(r) }}
+                  aria-label={kindLabel({ kind: r.kind, saving_flow: r.savingFlow, is_refund: r.isRefund }, t)}
                 >
-                  {r.kind === "expense" ? (
-                    <ArrowUpRight className="h-3.5 w-3.5" />
-                  ) : (
+                  {r.isRefund ? (
+                    <Undo2 className="h-3.5 w-3.5" />
+                  ) : isInflow({ kind: r.kind, saving_flow: r.savingFlow }) ? (
                     <ArrowDownLeft className="h-3.5 w-3.5" />
+                  ) : (
+                    <ArrowUpRight className="h-3.5 w-3.5" />
                   )}
                 </button>
 
@@ -975,6 +1050,18 @@ export function UpcomingTable({
                     onKeyDown={(e) => onKeyDown(e, i, isLast)}
                     className="w-full min-w-0 rounded-sm bg-transparent text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
+                  {r.kind === "saving" && (
+                    <PiggyBank className="h-3.5 w-3.5 shrink-0" style={{ color: kindColor(r) }} aria-hidden />
+                  )}
+                  {r.pattern && <Repeat className="h-3 w-3 shrink-0 text-muted-foreground" aria-label={t.repeat} />}
+                  {r.isAutomatic && (
+                    <Zap
+                      className="h-3.5 w-3.5 shrink-0"
+                      style={{ color: "var(--neatly-primary-dark)" }}
+                      aria-label={t.automatic}
+                    />
+                  )}
+                  {r.note && <NotePopover note={r.note} />}
                   {(() => {
                     const label = paymentLabel(r.paymentLabel);
                     return (
@@ -993,23 +1080,39 @@ export function UpcomingTable({
                 </div>
 
                 <div className="flex min-w-0 items-center gap-1">
-                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: cat?.color }} />
-                  <CategoryCombobox
-                    variant="inline"
-                    options={catsOf(r.kind).map((c) => ({
-                      id: c.id,
-                      label: categoryDisplayName(c.name, locale, c.name_en),
-                      emoji: c.emoji,
-                    }))}
-                    value={r.categoryId}
-                    onChange={(categoryId) => update(i, { categoryId })}
-                  />
+                  {/* Podzial i kategorie zwrotu ustala sie w oknie, wiec tutaj sa tylko do odczytu. */}
+                  {r.splitParts ? (
+                    <span className="truncate text-sm text-muted-foreground">
+                      {r.splitParts.length} {t.splitCategories}
+                    </span>
+                  ) : (
+                    <>
+                      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: cat?.color }} />
+                      {r.isRefund ? (
+                        <span className="truncate text-muted-foreground">
+                          {cat ? categoryDisplayName(cat.name, locale, cat.name_en) : ""}
+                        </span>
+                      ) : (
+                        <CategoryCombobox
+                          variant="inline"
+                          options={catsOf(r.kind).map((c) => ({
+                            id: c.id,
+                            label: categoryDisplayName(c.name, locale, c.name_en),
+                            emoji: c.emoji,
+                          }))}
+                          value={r.categoryId}
+                          onChange={(categoryId) => update(i, { categoryId })}
+                        />
+                      )}
+                    </>
+                  )}
                 </div>
 
                 <input
                   type="date"
                   value={r.date}
-                  onChange={(e) => update(i, { date: e.target.value })}
+                  // Okres wybrano dla poprzedniej daty, wiec przy nowej formularz podpowie go od nowa.
+                  onChange={(e) => update(i, { date: e.target.value, budgetMonth: undefined })}
                   className="w-full rounded-sm bg-transparent text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
 
@@ -1020,6 +1123,8 @@ export function UpcomingTable({
                   value={r.amount}
                   placeholder="0,00"
                   inputMode="decimal"
+                  // Kwota dzielonej platnosci to suma czesci — zmienia sie ja razem z nimi, w oknie.
+                  readOnly={!!r.splitParts}
                   onChange={(e) => update(i, { amount: e.target.value })}
                   onKeyDown={(e) => onKeyDown(e, i, isLast)}
                   className="tabular w-full rounded-sm bg-transparent text-right text-base outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -1029,10 +1134,16 @@ export function UpcomingTable({
                   <button
                     type="button"
                     onClick={() => setDraftIdx(i)}
-                    className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground sm:h-7 sm:w-7"
-                    aria-label={t.editEntry}
+                    className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted sm:h-7 sm:w-7"
+                    style={
+                      hasDetails(r)
+                        ? { background: "var(--neatly-primary-soft)", color: "var(--neatly-primary-dark)" }
+                        : undefined
+                    }
+                    title={t.draftEntry}
+                    aria-label={t.draftEntry}
                   >
-                    <MoreVertical className="h-3.5 w-3.5" />
+                    <Pencil className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
@@ -1106,10 +1217,13 @@ export function UpcomingTable({
         )}
       </div>
       {drafts.length > 0 && <p className="mt-2 text-sm text-muted-foreground">{t.quickHint}</p>}
+      {leftIncomplete && !pending && drafts.some((r) => !isFilled(r) && !isBlank(r)) && (
+        <p className="mt-2 text-sm" style={{ color: "var(--destructive)" }}>{t.draftIncomplete}</p>
+      )}
       {error && <p className="mt-2 text-sm" style={{ color: "var(--destructive)" }}>{error}</p>}
 
-      {/* Wiersz roboczy otwiera ten sam formularz co reszta pozycji. Zapis tworzy wpis od razu,
-          wiec wiersz schodzi z listy roboczej — inaczej "Zapisz wszystko" dodaloby go drugi raz.
+      {/* Wiersz roboczy otwiera ten sam formularz co reszta pozycji, tylko ze "Zapisz" oddaje
+          dane z powrotem do wiersza. Do bazy ida wszystkie razem, po "Zapisz wszystko".
           Klucz wiersza przemontowuje formularz, zeby kolejny wiersz nie odziedziczyl poprzednich pol. */}
       {draftIdx !== null && drafts[draftIdx] && (
         <TransactionForm
@@ -1121,10 +1235,7 @@ export function UpcomingTable({
           categories={categories}
           defaultDate={defaultDate}
           prefill={draftPrefill(drafts[draftIdx])}
-          onSaved={() => {
-            removeRow(draftIdx);
-            setDraftIdx(null);
-          }}
+          onDraftSave={(draft) => applyDraft(draftIdx, draft)}
         />
       )}
 

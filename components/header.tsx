@@ -14,6 +14,7 @@ export function Header({
   categories,
   email,
   ym,
+  label,
   showWalletSwitcher = true,
 }: {
   wallets: Wallet[];
@@ -22,6 +23,8 @@ export function Header({
   categories: Category[];
   email: string | null;
   ym: YearMonth;
+  /** Podpis ogladanego okresu miedzy strzalkami. */
+  label: string;
   /** Podsumowanie zbiorcze stoi ponad portfelami, wiec tam przelacznik nie ma czego przelaczac. */
   showWalletSwitcher?: boolean;
 }) {
@@ -38,7 +41,7 @@ export function Header({
         )}
 
         <div className="flex min-w-0 flex-1 items-center justify-center">
-          <MonthNav ym={ym} />
+          <MonthNav ym={ym} label={label} />
         </div>
 
         <UserMenu email={email} householdId={householdId} categories={categories} />

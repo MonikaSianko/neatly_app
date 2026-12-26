@@ -61,6 +61,8 @@ export type TxRow = {
   /** Zwrot pokazuje sie w kategorii wydatku, ktory pomniejsza — ze znakiem minus. */
   is_refund: boolean;
   refund_of_id: string | null;
+  /** Okres, do ktorego recznie zaliczono przychod; null = wynika z daty. */
+  budget_month: string | null;
 };
 
 export type TxGroup = {
@@ -201,6 +203,7 @@ export function TransactionGroupList({
       splitParts: split?.parts,
       isRefund: row.is_refund,
       refundOfId: row.refund_of_id,
+      budgetMonth: row.budget_month?.slice(0, 7) ?? null,
     });
   }
 

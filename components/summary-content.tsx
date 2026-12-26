@@ -1,6 +1,7 @@
 import { CategoryDonut, type DonutSlice } from "@/components/category-donut";
 import { createClient } from "@/lib/supabase/server";
-import { monthRange, isoToday, type YearMonth } from "@/lib/month";
+import { monthRange, monthKey, monthLabel, isoToday, parseMonthParam, type YearMonth } from "@/lib/month";
+import { inPeriodFilter, monthsIn, type DateRange } from "@/lib/period";
 import {
   computeSummary,
   sumSummaries,
@@ -44,47 +45,62 @@ export async function SummaryContent({
   wallets,
   categories,
   ym,
+  range,
   locale,
 }: {
   householdId: string;
   wallets: Wallet[];
   categories: Category[];
   ym: YearMonth;
+  /** Dni okresu budzetowego; stan konta i tak liczy sie miesiacem kalendarzowym. */
+  range: DateRange;
   locale: Locale;
 }) {
   const supabase = await createClient();
   const t = translate(locale);
-  const range = monthRange(ym);
-  const monthDate = `${range.from.slice(0, 7)}-01`;
   const today = isoToday();
+  // Stan poczatkowy wpisuje sie na pierwszy dzien miesiaca, wiec stan konta bierze caly miesiac:
+  // biezacy, gdy okres trwa, a w pozostalych ten, od ktorego okres sie zaczyna.
+  const accountYm = range.from <= today && today <= range.to ? parseMonthParam(today.slice(0, 7)) : ym;
+  const accountRange = monthRange(accountYm);
+  const samePeriod = accountRange.from === range.from && accountRange.to === range.to;
 
   // Raty cykliczne dolicza sie per portfel przy wejsciu na jego miesiac. Tutaj patrzymy na
   // wszystkie naraz, wiec materializujemy kazdy — inaczej portfel, ktorego nikt w tym miesiacu
   // nie otworzyl, pokazalby za malo.
-  await Promise.all(wallets.map((w) => ensureMonthMaterialized(supabase, householdId, w.id, ym)));
+  const months = [...new Set([...monthsIn(range), accountYm].map(monthKey))].map(parseMonthParam);
+  await Promise.all(
+    wallets.flatMap((w) => months.map((month) => ensureMonthMaterialized(supabase, householdId, w.id, month)))
+  );
   await settleAutomaticPayments(supabase, householdId, today);
 
   const walletIds = wallets.map((w) => w.id);
-  const [{ data: transactions }, { data: budgets }, { data: openings }] = await Promise.all([
+  const [{ data: transactions }, { data: budgets }, { data: openings }, { data: accountTx }] = await Promise.all([
     supabase
       .from("transactions")
       .select("wallet_id, kind, saving_flow, amount_cents, category_id, is_paid, is_refund")
       .eq("household_id", householdId)
       .in("wallet_id", walletIds)
-      .gte("date", range.from)
-      .lte("date", range.to),
+      .or(inPeriodFilter(range, monthKey(ym))),
     supabase
       .from("category_budgets")
       .select("wallet_id, category_id, amount_cents")
       .eq("household_id", householdId)
       .in("wallet_id", walletIds)
-      .eq("month", monthDate),
+      .eq("month", `${monthKey(ym)}-01`),
     supabase
       .from("month_openings")
       .select("wallet_id, amount_cents")
       .eq("household_id", householdId)
       .in("wallet_id", walletIds)
-      .eq("month", monthDate),
+      .eq("month", accountRange.from),
+    supabase
+      .from("transactions")
+      .select("kind, saving_flow, amount_cents, category_id, is_paid, is_refund")
+      .eq("household_id", householdId)
+      .in("wallet_id", walletIds)
+      .gte("date", accountRange.from)
+      .lte("date", accountRange.to),
   ]);
 
   const monthTx = transactions ?? [];
@@ -95,11 +111,12 @@ export async function SummaryContent({
     summary: computeSummary(
       monthTx.filter((x) => x.wallet_id === wallet.id),
       monthBudgets.filter((b) => b.wallet_id === wallet.id),
-      openings?.find((o) => o.wallet_id === wallet.id)?.amount_cents ?? 0
+      0
     ),
   }));
 
   const total = sumSummaries(perWallet.map((p) => p.summary));
+  const account = computeSummary(accountTx ?? [], [], (openings ?? []).reduce((sum, o) => sum + o.amount_cents, 0));
   const categoryById = new Map(categories.map((c) => [c.id, c]));
 
   const toRow = (categoryId: string, amount: number, budget: number): CategoryRow | null => {
@@ -149,10 +166,11 @@ export async function SummaryContent({
           <div className="rounded-[10px] p-4" style={{ background: "var(--neatly-primary-soft)" }}>
             <div className="text-xs" style={{ color: "var(--neatly-primary-dark)" }}>
               {t.accountBalance}
+              {!samePeriod && ` · ${monthLabel(accountYm, locale)}`}
             </div>
-            <div className="tabular text-3xl font-semibold tracking-tight">{money(total.accountBalance, locale)}</div>
+            <div className="tabular text-3xl font-semibold tracking-tight">{money(account.accountBalance, locale)}</div>
             <div className="tabular mt-1 text-xs" style={{ color: "var(--neatly-primary-dark)" }}>
-              {money(total.opening, locale)} {t.openingShort} · {money(settledFlow(total), locale)}
+              {money(account.opening, locale)} {t.openingShort} · {money(settledFlow(account), locale)}
             </div>
           </div>
 

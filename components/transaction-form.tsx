@@ -30,6 +30,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { WEEKDAYS, categoryDisplayName } from "@/lib/i18n";
 import type { SavingFlow, TxKind } from "@/lib/summary";
 import { PAYMENT_LABELS, labelChipStyle, type PaymentLabel } from "@/lib/payment-labels";
+import { usePeriodConfig } from "@/components/period-provider";
+import { isoToday, monthKey, parseMonthParam, shiftMonth } from "@/lib/month";
+import { periodLabel, periodOf, periodRange, suggestedIncomePeriod } from "@/lib/period";
 
 type Category = { id: string; name: string; name_en: string | null; emoji: string; kind: TxKind };
 
@@ -66,7 +69,41 @@ export type EditingTransaction = {
   /** Zwrot: przychod zwracajacy konkretny wydatek, ksiegowany w jego kategorii. */
   isRefund?: boolean;
   refundOfId?: string | null;
+  /** Okres budzetowy wybrany recznie; null = wynika z daty, brak pola = jeszcze nie wybierano. */
+  budgetMonth?: string | null;
 };
+
+/**
+ * Pozycja opisana w formularzu, ale jeszcze niezapisana w bazie. Kwota moze byc pusta —
+ * wiersz roboczy wolno uzupelniac po kawalku.
+ */
+export type TransactionDraft = {
+  kind: TxKind;
+  savingFlow: SavingFlow;
+  paymentLabel: PaymentLabel | null;
+  title: string;
+  amountCents: number | null;
+  categoryId: string;
+  date: string;
+  isPaid: boolean;
+  paymentUrl: string | null;
+  graceDays: number;
+  note: string | null;
+  isAutomatic: boolean;
+  isRefund: boolean;
+  refundOfId: string | null;
+  budgetMonth: string | null;
+  pattern: RecurrencePattern | null;
+  splitParts: { categoryId: string; amountCents: number; label: string | null }[] | null;
+};
+
+/**
+ * new   — nowa pozycja, "Dodaj" zapisuje ja w bazie;
+ * edit  — istniejaca pozycja, "Zapisz" ja aktualizuje;
+ * draft — wiersz masowego dodawania, "Zapisz" tylko oddaje go na liste. Do bazy trafi
+ *         razem z reszta, po "Zapisz wszystko".
+ */
+export type TransactionFormMode = "new" | "edit" | "draft";
 
 type PartDraft = { key: string; id?: string; categoryId: string; amount: string; label: string };
 
@@ -100,7 +137,7 @@ export function TransactionForm({
   defaultDate,
   editing,
   prefill,
-  onSaved,
+  onDraftSave,
   onSavingChange,
 }: {
   open: boolean;
@@ -115,21 +152,23 @@ export function TransactionForm({
    * Stad wiersz roboczy szybkiego dodawania otwiera ten sam formularz co kazda inna pozycja.
    */
   prefill?: Partial<EditingTransaction>;
-  /** Wywolywane po udanym zapisie, gdy samo zamkniecie arkusza to za malo (np. zdjecie wiersza roboczego). */
-  onSaved?: () => void;
+  /** Obecnosc tej funkcji przelacza formularz w tryb "draft": dostaje dane zamiast zapisu do bazy. */
+  onDraftSave?: (draft: TransactionDraft) => void;
   /** Mowi liscie, ze zapis trwa — edytowany wiersz moze wtedy schowac nieaktualne juz dane. */
   onSavingChange?: (saving: boolean) => void;
 }) {
   const { t } = useLocale();
+  const mode: TransactionFormMode = editing ? "edit" : onDraftSave ? "draft" : "new";
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="full" className="gap-0 overflow-hidden">
         <SheetHeader className="shrink-0 border-b border-border">
-          <SheetTitle>{editing ? t.editEntry : t.newEntry}</SheetTitle>
+          <SheetTitle>{mode === "edit" ? t.editEntry : mode === "draft" ? t.draftEntry : t.newEntry}</SheetTitle>
         </SheetHeader>
         {open && (
           <TransactionFormFields
             key={editing?.id ?? "new"}
+            mode={mode}
             onOpenChange={onOpenChange}
             householdId={householdId}
             walletId={walletId}
@@ -137,7 +176,7 @@ export function TransactionForm({
             defaultDate={defaultDate}
             editing={editing}
             prefill={prefill}
-            onSaved={onSaved}
+            onDraftSave={onDraftSave}
             onSavingChange={onSavingChange}
           />
         )}
@@ -147,6 +186,7 @@ export function TransactionForm({
 }
 
 function TransactionFormFields({
+  mode,
   onOpenChange,
   householdId,
   walletId,
@@ -154,9 +194,10 @@ function TransactionFormFields({
   defaultDate,
   editing,
   prefill,
-  onSaved,
+  onDraftSave,
   onSavingChange,
 }: {
+  mode: TransactionFormMode;
   onOpenChange: (open: boolean) => void;
   householdId: string;
   walletId: string;
@@ -164,7 +205,7 @@ function TransactionFormFields({
   defaultDate: string;
   editing?: EditingTransaction | null;
   prefill?: Partial<EditingTransaction>;
-  onSaved?: () => void;
+  onDraftSave?: (draft: TransactionDraft) => void;
   onSavingChange?: (saving: boolean) => void;
 }) {
   const { locale, t } = useLocale();
@@ -183,7 +224,7 @@ function TransactionFormFields({
   const [graceDays, setGraceDays] = useState(String(initial?.graceDays ?? 0));
   const [note, setNote] = useState(initial?.note ?? "");
   const [isAutomatic, setIsAutomatic] = useState(initial?.isAutomatic ?? false);
-  const [isSplit, setIsSplit] = useState(!!initial?.splitGroupId);
+  const [isSplit, setIsSplit] = useState(!!initial?.splitGroupId || !!initial?.splitParts?.length);
   const [isRefund, setIsRefund] = useState(!!initial?.isRefund);
   const [refundOfId, setRefundOfId] = useState<string | null>(initial?.refundOfId ?? null);
   const [refundTargets, setRefundTargets] = useState<RefundTarget[] | null>(null);
@@ -207,10 +248,27 @@ function TransactionFormFields({
   const [untilMode, setUntilMode] = useState<"never" | "date">(initial?.rule?.untilDate ? "date" : "never");
   const [untilDate, setUntilDate] = useState(initial?.rule?.untilDate ?? "");
 
-  /** Udany zapis zamyka arkusz; wiersz roboczy ma sie wtedy dodatkowo zdjac z listy. */
+  /**
+   * Do ktorego okresu budzetowego liczy sie przychod. Dopoki nikt nie wybral, formularz sam
+   * podpowiada: wyplata tuz przed koncem okresu to zwykle pieniadze juz na nastepny.
+   */
+  const periods = usePeriodConfig();
+  const [budgetMonth, setBudgetMonth] = useState<string | null | undefined>(
+    editing ? (editing.budgetMonth ?? null) : prefill?.budgetMonth
+  );
+  const asksForPeriod = periods.rules.length > 0 && kind === "income" && !isRefund && !isSplit && !!date;
+  const datePeriod = asksForPeriod ? periodOf(periods, date) : null;
+  const datePeriodKey = datePeriod ? monthKey(datePeriod) : null;
+  const suggestedKey = asksForPeriod ? monthKey(suggestedIncomePeriod(periods, date)) : null;
+  const periodKey = budgetMonth === undefined ? suggestedKey : (budgetMonth ?? datePeriodKey);
+  const periodChoices = datePeriod
+    ? [...new Set([datePeriodKey!, monthKey(shiftMonth(datePeriod, 1)), periodKey!])].sort()
+    : [];
+  /** W bazie zostaje slad tylko wtedy, gdy wybor rozni sie od tego, co i tak wynika z daty. */
+  const savedBudgetMonth = asksForPeriod && periodKey !== datePeriodKey ? periodKey : null;
+
   function finishSave() {
     onOpenChange(false);
-    onSaved?.();
   }
 
   /**
@@ -352,7 +410,8 @@ function TransactionFormFields({
       setError(t.refundNoTarget);
       return;
     }
-    if (!amountCents || (!isSplit && !categoryId)) {
+    // Wiersz roboczy wolno odlozyc niedokonczony; do bazy i tak nie pojdzie bez kwoty i kategorii.
+    if (mode !== "draft" && (!amountCents || (!isSplit && !categoryId))) {
       setError(t.pickCatAmount);
       return;
     }
@@ -362,11 +421,42 @@ function TransactionFormFields({
     const normalizedGraceDays = Math.max(0, Number(graceDays) || 0);
     const normalizedNote = note.trim() || null;
 
+    if (isSplit && remainder !== 0) {
+      setError(t.splitMismatch);
+      return;
+    }
+
+    if (mode === "draft") {
+      onDraftSave?.({
+        kind,
+        savingFlow,
+        paymentLabel,
+        title,
+        amountCents,
+        categoryId,
+        date,
+        isPaid,
+        paymentUrl: normalizedPaymentUrl,
+        graceDays: normalizedGraceDays,
+        note: normalizedNote,
+        isAutomatic,
+        isRefund,
+        refundOfId,
+        budgetMonth: savedBudgetMonth,
+        pattern: p,
+        splitParts: isSplit
+          ? parts.map((part) => ({
+              categoryId: part.categoryId,
+              amountCents: parseAmountToCents(part.amount) ?? 0,
+              label: part.label.trim() || null,
+            }))
+          : null,
+      });
+      return;
+    }
+    if (!amountCents) return;
+
     if (isSplit) {
-      if (remainder !== 0) {
-        setError(t.splitMismatch);
-        return;
-      }
       const splitInput = {
         kind,
         savingFlow,
@@ -413,6 +503,7 @@ function TransactionFormFields({
         graceDays: normalizedGraceDays,
         note: normalizedNote,
         isAutomatic,
+        budgetMonth: savedBudgetMonth,
         pattern: p ?? currentRuleAsPattern(),
       });
       setScopeOpen(true);
@@ -439,6 +530,7 @@ function TransactionFormFields({
             isAutomatic,
             isRefund,
             refundOfId,
+            budgetMonth: savedBudgetMonth,
           };
           if (editing.splitGroupId) {
             // Wylaczony podzial: zostaje jedna pozycja, nadmiarowe czesci znikaja.
@@ -463,6 +555,7 @@ function TransactionFormFields({
                 graceDays: normalizedGraceDays,
                 note: normalizedNote,
                 isAutomatic,
+                budgetMonth: savedBudgetMonth,
                 pattern: p,
               })
             : await createTransaction(householdId, walletId, {
@@ -480,6 +573,7 @@ function TransactionFormFields({
                 isAutomatic,
                 isRefund,
                 refundOfId,
+                budgetMonth: savedBudgetMonth,
               });
         }
         return result;
@@ -739,6 +833,27 @@ function TransactionFormFields({
           />
         </div>
 
+        {asksForPeriod && (
+          <div>
+            <label htmlFor="budget-period" className="mb-1.5 block text-base font-medium">{t.countsTowards}</label>
+            <select
+              id="budget-period"
+              value={periodKey ?? ""}
+              onChange={(e) => setBudgetMonth(e.target.value)}
+              className="w-full rounded-[10px] border border-border bg-muted px-3 py-2 text-base"
+            >
+              {periodChoices.map((key) => (
+                <option key={key} value={key}>
+                  {periodLabel(periodRange(periods, parseMonthParam(key)), locale, isoToday())}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {budgetMonth === undefined && suggestedKey !== datePeriodKey ? t.countsTowardsEarly : t.countsTowardsHint}
+            </p>
+          </div>
+        )}
+
         <div>
           <label className="mb-1.5 block text-base font-medium">{t.repeat}</label>
           <select
@@ -909,6 +1024,7 @@ function TransactionFormFields({
         </div>
 
         {error && <p className="text-sm" style={{ color: "var(--destructive)" }}>{error}</p>}
+        {mode === "draft" && <p className="text-sm text-muted-foreground">{t.draftHint}</p>}
 
         <button
           type="submit"
@@ -917,7 +1033,7 @@ function TransactionFormFields({
           style={{ background: "var(--primary)" }}
         >
           {pending && <Spinner />}
-          {t.save}
+          {mode === "new" ? t.add : t.save}
         </button>
       </form>
 

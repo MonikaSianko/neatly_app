@@ -152,6 +152,27 @@ export function computeSummary(
   };
 }
 
+export type BudgetOverview = {
+  /** Wpisane, ale jeszcze nieoplacone pozycje (pomniejszone o zwroty w drodze). */
+  waiting: number;
+  /** Ile z przychodow okresu zostaje po oplaceniu wszystkiego, co wpisane. */
+  left: number;
+  /** To samo po wykorzystaniu limitow do konca — tyle mozna bezpiecznie odlozyc. */
+  afterLimits: number;
+};
+
+/**
+ * Budzet okresu, czyli "ile mozemy wydac z wyplat". Stan poczatkowy konta celowo tu nie
+ * wchodzi: to pieniadze z poprzednich okresow, widoczne w stanie konta.
+ */
+export function budgetOverview(summary: Summary): BudgetOverview {
+  return {
+    waiting: summary.actualExpenses - summary.paidOut,
+    left: summary.income - summary.actualExpenses,
+    afterLimits: summary.income - summary.plannedExpenses,
+  };
+}
+
 /**
  * Podsumowanie wielu portfeli. Kazda pozycja Summary jest addytywna, wiec calosc liczymy
  * jako sume podsumowan poszczegolnych portfeli — nie przez wrzucenie wszystkich transakcji
