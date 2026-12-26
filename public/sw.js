@@ -2,7 +2,7 @@
  * Celowo minimalny: nie trzyma zadnych danych budzetu ani stron w pamieci telefonu, bo stara
  * kwota wyglada tak samo jak aktualna. Przechowuje tylko ekran "brak internetu".
  */
-const CACHE = "neatly-offline-v1";
+const CACHE = "neatly-offline-v2";
 const OFFLINE = "/offline.html";
 
 self.addEventListener("install", (event) => {
